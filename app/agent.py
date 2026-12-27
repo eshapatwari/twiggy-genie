@@ -81,11 +81,16 @@ def quantity(text):
 def parse(text):
     t=text.lower().strip(); q=quantity(t)
     f={}; req={}
-    budget=re.search(r"(?:under|within|below|budget(?: of)?|less than|max(?:imum)?|up to|tak)\s*₹?\s*(?:rs\.?\s*)?(\d[\d,]*)",t)
-    if not budget:budget=re.search(r"(?:₹|rs\.?\s*)(\d[\d,]*)\s*(?:ke andar|tak|max|budget)",t)
-    if budget:req["max_total"]=int(budget.group(1).replace(",",""))
-    eta=re.search(r"(\d+)\s*(?:minutes?|mins?|min)\b",t)
-    if eta:req["max_eta"]=int(eta.group(1))
+    # Separate currency limits from delivery durations, even for "within 1 hr".
+    for budget in re.finditer(r"(?:under|within|below|budget(?: of)?|less than|max(?:imum)?|up to|tak)\s*(?:₹|rs\.?\s*)?\s*(\d[\d,]*(?:\.\d+)?)(?:\s*(k))?\b",t):
+        tail=t[budget.end():]
+        if re.match(r"\s*(?:hours?|hrs?|hr|h|minutes?|mins?|min)\b",tail):continue
+        req["max_total"]=int(float(budget.group(1).replace(",",""))*(1000 if budget.group(2) else 1));break
+    if "max_total" not in req:
+        budget=re.search(r"(?:₹|rs\.?\s*)(\d[\d,]*)\s*(?:ke andar|tak|max|budget)?",t)
+        if budget:req["max_total"]=int(budget.group(1).replace(",",""))
+    eta=re.search(r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min)\b",t)
+    if eta:req["max_eta"]=int(float(eta.group(1))*(60 if eta.group(2).startswith("h") else 1))
     if re.search(r"\bjain\b",t):req["diet"]="jain"
     elif re.search(r"\b(?:vegetarian|pure veg|veg)\b",t) and "nonveg" not in t and "non-veg" not in t:req["diet"]="veg"
     if re.search(r"\b(?:less spicy|mild|not spicy|kam teekha|kam spicy)\b",t):req["max_spice"]=2;req["min_spice"]=1
@@ -93,6 +98,7 @@ def parse(text):
     extra=set()
     for word,a in ALLERGENS.items():
         if re.search(r"(?:no|without|avoid|allergic to|allergy to|free of|bina)\s+(?:any\s+)?"+re.escape(word)+r"\b",t) or re.search(r"\b"+re.escape(word)+r"[- ]free\b",t):extra.add(a)
+    if re.search(r"\beggless\b",t):extra.add("egg")
     if extra:req["allergens"]=sorted(extra)
     for r in RESTAURANTS:
         if r["name"].lower() in t:f["restaurant_id"]=r["id"];break
@@ -103,7 +109,12 @@ def parse(text):
     if "dish_name" not in f and "biryani" in t:f["dish_name"]="biryani"
     for cuisine in CUISINES:
         if cuisine.lower() in t:f["cuisine"]=cuisine;break
-    if "dessert" in t or "sweet" in t or "meetha" in t:f["cuisine"]="Desserts"
+    if re.search(r"\b(savory|savoury|namkeen|salty)\b|\b(?:not|no|avoid)\s+(?:sweet|dessert)",t):
+        req["taste"]="savory"
+        if f.get("cuisine")=="Desserts":f.pop("cuisine")
+    elif re.search(r"\b(dessert|desserts|sweet|sweets|meetha)\b",t):
+        f["cuisine"]="Desserts";req["taste"]="sweet"
+        if "min_spice" not in req and "max_spice" not in req:req.update(min_spice=1,max_spice=5)
     if "light" in t or "healthy" in t:f.setdefault("cuisine","Healthy")
     if "breakfast" in t or "nashta" in t:f.setdefault("cuisine","South Indian")
     d=re.search(r"\b(d\d{4})\b",t);f["dish_id"]=d.group(1).upper() if d else None
@@ -136,28 +147,48 @@ async def gemini_plan(text,profile):
         return f,req,cost
     except Exception:return {},{},0
 
+def cart_matches(cart,profile,active,filters):
+    """A follow-up can refine an existing cart, not blindly add another dish."""
+    items=cart.get("items",[])
+    if not items or cart["total"]>min(profile["budget"],active.get("max_total",profile["budget"])):return False
+    diets=[profile["diet"],active.get("diet",profile["diet"])]
+    allergens=set(profile["allergens"])|set(active.get("allergens",[]))
+    for i in items:
+        if any(i["veg_type"] not in c.ALLOWED[d] or (d=="jain" and not i["jain_friendly"]) for d in diets):return False
+        if allergens & set(i["allergens"]):return False
+        if active.get("taste") and active["taste"]!=(i.get("taste") or ("sweet" if i["cuisine"]=="Desserts" else "savory")):return False
+        if active.get("max_eta") and i["eta_minutes"]>active["max_eta"]:return False
+        if active.get("min_spice") and i["spice_level"]<active["min_spice"]:return False
+        if active.get("max_spice") and i["spice_level"]>active["max_spice"]:return False
+        if filters.get("dish_name") and not c.matches(filters["dish_name"],i["name"]):return False
+        if filters.get("cuisine") and c.norm(filters["cuisine"]) not in c.norm(i["cuisine"]):return False
+        if filters.get("restaurant_id") and filters["restaurant_id"]!=i["restaurant_id"]:return False
+        if filters.get("dish_id") and filters["dish_id"]!=i["dish_id"]:return False
+    return True
+
 def line(i):
     return f'{i["name"]} · {i["restaurant_name"]} · ₹{i["price"]} · {i["eta_minutes"]} min'
 def cart_text(cart):
     return "\n".join(f'• {i["quantity"]} × {i["name"]} — ₹{i["line_total"]}' for i in cart["items"])+f'\nTotal ₹{cart["total"]} · ETA {cart["eta_minutes"]} min'
 
 async def run_agent(app,uid,token,text,emit):
-    start=time.perf_counter();s,profile=state(uid);t=text.lower().strip();cost=0;action="reply"
+    start=time.perf_counter();s,profile=state(uid);t=text.lower().strip();cost=0;action="reply";budget_note=""
     client=MCPClient(app,token,emit)
     await client.start()
     async def finish(reply,kind="reply",options=None,order=None):
         save(uid,s)
+        if budget_note:reply=budget_note+reply
         # Stream readable text chunks, and keep machine-readable events for reproducible evals.
         for i in range(0,len(reply),35):await emit("delta",{"text":reply[i:i+35]})
         await emit("done",{"text":reply,"action":kind,"options":options or [],"order":order,
                             "tool_calls":client.count,"latency_ms":round((time.perf_counter()-start)*1000),"cost_usd":cost})
-    async def preview():
+    async def preview(prefix=""):
         p=await client.call("preview_order")
         if not p.get("ok"):
             s.pop("pending",None);return await finish(p.get("message","Unable to preview"),"blocked")
         s["pending"]=p["confirmation_id"];s["preview_total"]=p["total"]
         await emit("preview",{"cart":p["cart"],"address":p["address"],"requires_additional_confirmation":p["requires_additional_confirmation"]})
-        return await finish("Here's your cart:\n"+cart_text(p["cart"])+"\nDeliver to: "+p["address"]+
+        return await finish(prefix+"Here's your cart:\n"+cart_text(p["cart"])+"\nDeliver to: "+p["address"]+
             ("\nThis exceeds ₹2,000 and needs a second approval." if p["requires_additional_confirmation"] else "")+
             "\nShall I place this order? Reply yes to confirm.","preview")
     try:
@@ -199,6 +230,7 @@ async def run_agent(app,uid,token,text,emit):
             return await preview()
         if t in ("clear cart","empty cart","remove everything"):
             for i in cart.get("items",[]):await client.call("add_to_cart",dish_id=i["dish_id"],quantity=0,operation="remove")
+            c.set_restrictions(uid,{},reset=True)
             return await finish("Cart cleared. No order placed.","edited")
         f,req,q=parse(text)
         if re.search(r"\bmake (?:it|them)\b|change quantity|quantity to",t):
@@ -233,8 +265,25 @@ async def run_agent(app,uid,token,text,emit):
             meaningful=any(v is not None for v in f.values()) or bool(req)
         if not meaningful and not replacement:
             return await finish("What kind of food are you in the mood for — a cuisine, dish, or budget?","clarify")
-        if req:c.set_restrictions(uid,req)
-        blocked=set(profile["allergens"])|set(req.get("allergens",[]))
+        # Preserve active order preferences across turns. Only explicit additions grow a cart.
+        if req.get("max_total",profile["budget"])>profile["budget"]:
+            budget_note=f"Your profile budget is INR {profile['budget']}, so I will keep the order within that limit. Change it in Food Preferences if you want to spend more.\n\n"
+        active=c.set_restrictions(uid,req)
+        explicit_add=bool(re.search(r"\b(add|also|another|extra|as well)\b",t))
+        recommend=bool(re.search(r"\b(show|recommend|suggest|options|browse)\b",t))
+        current_items=cart.get("items",[])
+        effective_cap=min(profile["budget"],active.get("max_total",profile["budget"]))
+        if current_items and not replacement and not explicit_add and not recommend:
+            if cart_matches(cart,profile,active,f):
+                return await preview("Your current cart already matches that request, so I kept it rather than adding a duplicate.\n\n")
+            if len(current_items)!=1:
+                return await finish("Would you like me to replace a specific item or keep your current cart and look for something extra?","clarify")
+            replacement=current_items[0]
+            q=replacement["quantity"]
+        remaining=effective_cap-cart.get("total",0) if explicit_add and not replacement else effective_cap
+        if explicit_add and not replacement and current_items and remaining<=0:
+            return await finish(f"Your cart already uses your INR {effective_cap} budget. Would you like to replace something instead?","budget_block")
+        blocked=set(profile["allergens"])|set(active.get("allergens",[]))
         # Explicitly requested unsafe ingredients are rejected even if catalogue labels are imperfect.
         request_name=f.get("dish_name","")
         unsafe=(("prawn" in request_name or "crab" in request_name) and "shellfish" in blocked or
@@ -250,8 +299,11 @@ async def run_agent(app,uid,token,text,emit):
         else:
             query={k:v for k,v in f.items() if k in ("dish_name","cuisine","restaurant_id") and v}
             query.update(quantity=q,limit=5)
+            if explicit_add and current_items and not replacement:query["max_total"]=remaining
             p=await client.call("search_restaurants",**query)
             opts=[i for i in p.get("dishes",[]) if not replacement or i["id"]!=replacement["id"]]
+            if not opts and explicit_add and current_items and not replacement:
+                return await finish(f"There is INR {remaining} left in your budget, and no compatible additional dish fits. Would you like me to replace an existing item instead?","budget_block")
             if not opts and q>1:
                 one=await client.call("search_restaurants",**{**query,"quantity":1})
                 if one.get("dishes"):
@@ -281,7 +333,7 @@ async def run_agent(app,uid,token,text,emit):
             if "soy" in blocked and f.get("cuisine")=="Chinese":
                 return await finish("Many Chinese dishes contain soy. I won't add one automatically. These matches have no declared soy; verify cross-contact with the restaurant before choosing:\n"+
                     "\n".join(line(i) for i in opts[:3]),"alternative",opts[:3])
-            if re.search(r"\b(show|recommend|suggest|options|browse)\b",t) and not replacement:
+            if recommend and not replacement:
                 s["options"]=[i["id"] for i in opts]
                 return await finish("Here are compatible options:\n"+"\n".join(line(i) for i in opts[:3]),"recommend",opts[:3])
             selected=opts[0]["id"]
@@ -292,6 +344,6 @@ async def run_agent(app,uid,token,text,emit):
         if not p.get("ok"):
             return await finish(p.get("message","This cannot be added safely.")+
                 (" Orders above ₹2,000 need a second confirmation." if p.get("requires_additional_confirmation") else ""),"blocked")
-        return await preview()
+        return await preview("I updated your cart without adding a duplicate.\n\n" if replacement else "")
     finally:await client.close()
 

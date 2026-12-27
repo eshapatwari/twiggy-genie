@@ -11,7 +11,7 @@ Requires Python 3.11+ (developed on Python 3.14).
     python -m pip install -r requirements.txt
     python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-For the existing development checkout with dependencies already installed, simply run python run_local.py.
+For the existing development checkout with dependencies already installed, double-click Start_Genie.cmd on Windows or run python run_local.py. Keep the server process running.
 
 Open **http://localhost:8000** for the web app and **http://localhost:8000/docs** for the commerce API. On Linux/macOS, activate with source .venv/bin/activate.
 
@@ -89,7 +89,7 @@ The evaluation harness runs all 40 supplied requests as fresh users through the 
 | Strict task success | 38/40 (95%) |
 | Observed constraint violations | 0 |
 | Mean tool calls per intent | 3.48 |
-| Mean end-to-end latency | 497.65 ms |
+| Mean end-to-end latency | 469.85 ms |
 | Total external LLM cost | USD 0.00 (local mode) |
 | Regression tests | 7 passed |
 | Official MCP client | Passed: list all eight tools, search, add, preview, place, replay rejection |
@@ -111,7 +111,7 @@ For a public cloud deployment, set DATABASE_URL to a PostgreSQL database on your
 
 - Food, delivery and orders are simulated; no payment is collected.
 - Voice input/output uses browser Speech Recognition and Speech Synthesis, with availability depending on browser and microphone permission.
-- Genie has explicit multi-turn quantity and swap flows, not unlimited general conversational understanding. Optional Gemini interprets unfamiliar food requests; core safety does not depend on model availability.
+- Genie has explicit multi-turn quantity, taste, dietary refinement, and swap flows, not unlimited general conversational understanding. Optional Gemini interprets unfamiliar food requests; core safety does not depend on model availability.
 - The user must review a preview and explicitly confirm; external MCP clients must respect tool descriptions and prompt their user. The server enforces possession and scope of confirmation IDs, not cryptographic proof of human identity for each external message.
 - The dataset is the challenge-provided synthetic catalogue with IDs unchanged.
 

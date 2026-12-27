@@ -69,6 +69,8 @@ def allergens_of(d):
     if d.veg_type=="egg":a.add("egg")
     return a
 
+def taste_of(r):return "sweet" if r.cuisine=="Desserts" else "savory"
+
 def restrictions(u):return json.loads(u.restrictions or "{}")
 
 def permitted(u,d,r,extra=None,diet=None,open_only=True):
@@ -81,6 +83,7 @@ def permitted(u,d,r,extra=None,diet=None,open_only=True):
         return "DIET_VIOLATION"
     blocked=set(json.loads(u.allergens))|set(req.get("allergens",[]))|{allergen(x) for x in (extra or [])}
     if allergens_of(d)&blocked:return "ALLERGEN_VIOLATION"
+    if req.get("taste") and taste_of(r)!=req["taste"]:return "TASTE_VIOLATION"
     if req.get("max_eta") and d.prep_minutes+travel(u,r)>req["max_eta"]:return "ETA_VIOLATION"
     if req.get("min_spice") and d.spice_level<req["min_spice"]:return "SPICE_VIOLATION"
     if req.get("max_spice") and d.spice_level>req["max_spice"]:return "SPICE_VIOLATION"
@@ -97,7 +100,7 @@ def dish_data(u,d,r=None,quantity=None):
     out={"id":d.id,"dish_id":d.id,"restaurant_id":r.id,"restaurant_name":r.name,
         "name":d.name,"veg_type":d.veg_type,"jain_friendly":d.jain_friendly,"spice_level":d.spice_level,
         "allergens":sorted(allergens_of(d)),"price":d.price,"prep_minutes":d.prep_minutes,
-        "travel_minutes":t,"eta_minutes":d.prep_minutes+t,"rating":d.rating,"cuisine":r.cuisine}
+        "travel_minutes":t,"eta_minutes":d.prep_minutes+t,"rating":d.rating,"cuisine":r.cuisine,"taste":taste_of(r)}
     if quantity is not None:out.update(quantity=quantity,line_total=quantity*d.price)
     return out
 
@@ -114,7 +117,7 @@ def search_restaurants(uid,query=None,city=None,cuisine=None,diet=None,veg_only=
     max_price=None,min_rating=None,max_eta_minutes=None,spice_level=None,min_spice=None,max_spice=None,
     exclude_allergens=None,limit=10,restaurant_id=None,dish_name=None,max_total=None,quantity=1,
     include_closed=False,sort_by="rating",max_eta=None,budget=None,allergens=None,jain_friendly=None,
-    veg_type=None,max_delivery_minutes=None):
+    veg_type=None,max_delivery_minutes=None,taste=None):
     with connection():
         u=User.get_by_id(uid)
         if city and norm(city) not in {norm(u.city),"bangalore" if u.city=="Bengaluru" else ""}:
@@ -134,6 +137,7 @@ def search_restaurants(uid,query=None,city=None,cuisine=None,diet=None,veg_only=
         rank=ranking.get(sort_by,ranking["rating"])
         for r in rs:
             if cuisine and norm(cuisine) not in norm(r.cuisine):continue
+            if taste and taste_of(r)!=taste:continue
             found=[]
             for d in Dish.select().where(Dish.restaurant==r.id):
                 if permitted(u,d,r,extras,diet,not include_closed) or d.price>limitprice:continue
@@ -237,6 +241,7 @@ def set_restrictions(uid,changes,reset=False):
             if key=="allergens":new[key]=sorted(set(new.get(key,[]))|{allergen(x) for x in val})
             elif key=="max_total":new[key]=max(1,min(int(val),u.budget))
             elif key=="diet" and val in ALLOWED:new[key]=val
+            elif key=="taste" and val in ("sweet","savory"):new[key]=val
             elif key in {"max_eta","min_spice","max_spice"}:new[key]=int(val)
         if new!=old:
             u.restrictions=json.dumps(new);u.cart_revision+=1;u.save(only=[User.restrictions,User.cart_revision])

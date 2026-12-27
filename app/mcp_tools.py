@@ -37,6 +37,7 @@ class DishInfo(TypedDict):
     eta_minutes:int
     rating:float
     cuisine:str
+    taste:NotRequired[Literal["sweet","savory"]|None]
     quantity:NotRequired[int|None]
     line_total:NotRequired[int|None]
 
@@ -120,7 +121,8 @@ def search_restaurants(query:str|None=None,city:str|None=None,cuisine:str|None=N
     quantity:Annotated[int,Field(ge=1,le=99)]=1,include_closed:bool=False,
     sort_by:Literal["rating","price","eta"]="rating",max_eta:Minutes|None=None,
     budget:Price|None=None,allergens:list[str]|None=None,jain_friendly:bool|None=None,
-    veg_type:Literal["veg","egg","nonveg"]|None=None,max_delivery_minutes:Minutes|None=None)->Result:
+    veg_type:Literal["veg","egg","nonveg"]|None=None,max_delivery_minutes:Minutes|None=None,
+    taste:Literal["sweet","savory"]|None=None)->Result:
     """Find restaurants and actual dishes in the authenticated user's city. Profile restrictions are ALWAYS applied. Price and ETA are per dish; max_total and quantity restrict total. No raw restaurant descriptions are exposed."""
     return run(c.search_restaurants,**locals())
 

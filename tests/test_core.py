@@ -100,9 +100,33 @@ def test_mcp_protocol_and_chat():
         assert resp.status_code==200
         assert '"action": "preview"' in resp.text,resp.text
         assert client.get("/api/orders",headers=h).json()["orders"]==[]
+        before=client.get("/api/cart",headers=h).json()
+        # Follow-up is a refinement, not a second addition (reported UI bug).
+        resp=client.post("/api/chat",headers=h,json={"text":"savory and under 300 rupess"})
+        assert '"action": "preview"' in resp.text,resp.text
+        after=client.get("/api/cart",headers=h).json()
+        assert before["total"]==after["total"] and after["quantity"]==1
+        assert before["items"][0]["id"]==after["items"][0]["id"]
+        assert after["items"][0]["taste"]=="savory"
         resp=client.post("/api/chat",headers=h,json={"text":"yes"})
         assert '"action": "placed"' in resp.text,resp.text
         assert len(client.get("/api/orders",headers=h).json()["orders"])==1
+        token=client.post("/api/eval/token",json={"city":"Bengaluru","diet":"veg","allergens":["peanut"],"budget":300}).json()["token"]
+        h={**h,"Authorization":"Bearer "+token}
+        resp=client.post("/api/chat",headers=h,json={"text":"something sweet, eggless, under 1000, within 1 hr"})
+        assert '"action": "preview"' in resp.text,resp.text
+        before=client.get("/api/cart",headers=h).json()
+        assert before["items"][0]["taste"]=="sweet" and "egg" not in before["items"][0]["allergens"]
+        assert before["total"]<=300 and before["items"][0]["eta_minutes"]<=60
+        resp=client.post("/api/chat",headers=h,json={"text":"savory and under 300 rupess"})
+        assert '"action": "preview"' in resp.text,resp.text
+        after=client.get("/api/cart",headers=h).json()
+        assert after["quantity"]==1 and after["total"]<=300
+        assert after["items"][0]["taste"]=="savory" and before["items"][0]["id"]!=after["items"][0]["id"]
+        resp=client.post("/api/chat",headers=h,json={"text":"add another savory dish under 300"})
+        assert '"action": "budget_block"' in resp.text,resp.text
+        assert client.get("/api/cart",headers=h).json()["quantity"]==1
+
 
 
 
