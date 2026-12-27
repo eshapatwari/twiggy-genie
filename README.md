@@ -2,6 +2,8 @@
 
 A food ordering agent and remote Model Context Protocol (MCP) server for the India AI Open round-2 build challenge. Genie and external assistants use the same eight MCP tools. Dietary, allergy, budget and confirmation constraints are enforced in the commerce layer rather than trusted to a model.
 
+**Live demo:** [Twiggy Genie](https://twiggy-genie-esx0.onrender.com/) · [API docs](https://twiggy-genie-esx0.onrender.com/docs) · [Health](https://twiggy-genie-esx0.onrender.com/health) · MCP endpoint: `https://twiggy-genie-esx0.onrender.com/mcp`.
+
 ## Quick start
 
 Requires Python 3.11+ (developed on Python 3.14).
@@ -116,7 +118,7 @@ For a public cloud deployment, set DATABASE_URL to a PostgreSQL database on your
 
 For this repository, [Deploy to Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Feshapatwari%2Ftwiggy-genie) creates the web service and PostgreSQL through the included Blueprint. Review the free plan choices in the dashboard. The key is deliberately not a required Blueprint parameter: set `GEMINI_API_KEY` in Render's Environment settings privately if using Gemini. Do not include it in the Git repository, URLs, tool traces, or screenshots. With a live key, test an unfamiliar request using `GENIE_MODE=llm` and verify the actual provider usage independently. A provider-call attempt in the local machine was blocked by its proxy/network; the mocked provider-contract test validates parsing, not live Gemini availability.
 
-After deployment, visit `/health`, `/docs` and `/` on your service URL and run `python scripts/mcp_smoke.py --base-url https://YOUR-SERVICE.onrender.com`. The public endpoint and hosted database must be smoke-tested before submission.
+Hosted smoke checks passed on 27 December 2026 at `https://twiggy-genie-esx0.onrender.com`: HTTP 200 for home, docs and health; HTTP 401 for an unauthenticated cart; authenticated Streamable HTTP initialization, all eight input/output schemas, filtered search, cart, preview, invalid/foreign-confirmation rejection, simulated placement, and replay rejection. The stock official MCP Python SDK client also successfully connected to the public endpoint and completed the search, cart, preview, placement, and replay-rejection smoke test. Separate synthetic-user tests passed for Hinglish/Jain/allergy/budget/ETA restrictions, time-based recommendations, and isolated group selections with host-only import. These are targeted remote checks, distinct from the local 40-intent evaluation results above. To reproduce the remote official-client test, run `python scripts/mcp_smoke.py --base-url https://twiggy-genie-esx0.onrender.com`.
 
 ## Scope and limitations
 

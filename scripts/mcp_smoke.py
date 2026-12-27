@@ -6,7 +6,11 @@ from mcp.client.streamable_http import streamablehttp_client
 
 async def main(base):
     local=base.startswith(("http://127.0.0.1:","http://localhost:"))
-    factory=lambda **kwargs:httpx.AsyncClient(trust_env=not local,**kwargs)
+    # Cloud free-tier wake-up and network proxies can take longer than httpx's
+    # default five-second timeout. MCP supplies its own streaming timeout.
+    def factory(**kwargs):
+        kwargs.setdefault("timeout",httpx.Timeout(60.0))
+        return httpx.AsyncClient(trust_env=not local,**kwargs)
     async with factory() as http:
         token=(await http.post(base+"/api/eval/token",json={"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300})).raise_for_status().json()["token"]
     async with streamablehttp_client(base+"/mcp",headers={"Authorization":"Bearer "+token},httpx_client_factory=factory) as (read,write,_):
