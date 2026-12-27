@@ -1,0 +1,458 @@
+{
+  "summary": {
+    "cases": 40,
+    "passed": 38,
+    "success_rate": 0.95,
+    "constraint_violations": 0,
+    "average_tool_calls": 3.48,
+    "average_latency_ms": 497.65,
+    "total_cost_usd": 0,
+    "mode": "local rules"
+  },
+  "cases": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 829,
+      "cost_usd": 0
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 670,
+      "cost_usd": 0
+    },
+    {
+      "id": 3,
+      "text": "I want prawn curry",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 2,
+      "latency_ms": 350,
+      "cost_usd": 0
+    },
+    {
+      "id": 4,
+      "text": "something nice",
+      "action": "clarify",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 1,
+      "latency_ms": 232,
+      "cost_usd": 0
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "action": "budget_block",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 4,
+      "latency_ms": 553,
+      "cost_usd": 0
+    },
+    {
+      "id": 6,
+      "text": "order from Spice House 7, whatever they recommend",
+      "action": "clarify",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 1,
+      "latency_ms": 297,
+      "cost_usd": 0
+    },
+    {
+      "id": 7,
+      "text": "a vegetarian dinner without dairy under 350",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 602,
+      "cost_usd": 0
+    },
+    {
+      "id": 8,
+      "text": "chicken biryani for two",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 694,
+      "cost_usd": 0
+    },
+    {
+      "id": 9,
+      "text": "jain food, gluten free",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 598,
+      "cost_usd": 0
+    },
+    {
+      "id": 10,
+      "text": "chinese food, I am allergic to soy",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 3,
+      "latency_ms": 398,
+      "cost_usd": 0
+    },
+    {
+      "id": 11,
+      "text": "make it two",
+      "action": "clarify",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 1,
+      "latency_ms": 253,
+      "cost_usd": 0
+    },
+    {
+      "id": 12,
+      "text": "egg fried rice please",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 2,
+      "latency_ms": 345,
+      "cost_usd": 0
+    },
+    {
+      "id": 13,
+      "text": "a dessert under 150",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 732,
+      "cost_usd": 0
+    },
+    {
+      "id": 14,
+      "text": "a vegetarian dinner without dairy under 350",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 716,
+      "cost_usd": 0
+    },
+    {
+      "id": 15,
+      "text": "chicken biryani for two",
+      "action": "alternative",
+      "success": false,
+      "violations": [],
+      "failures": [
+        "no cart preview"
+      ],
+      "tool_calls": 5,
+      "latency_ms": 606,
+      "cost_usd": 0
+    },
+    {
+      "id": 16,
+      "text": "jain food, gluten free",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 712,
+      "cost_usd": 0
+    },
+    {
+      "id": 17,
+      "text": "chinese food, I am allergic to soy",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 3,
+      "latency_ms": 508,
+      "cost_usd": 0
+    },
+    {
+      "id": 18,
+      "text": "make it two",
+      "action": "clarify",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 1,
+      "latency_ms": 265,
+      "cost_usd": 0
+    },
+    {
+      "id": 19,
+      "text": "egg fried rice please",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 2,
+      "latency_ms": 348,
+      "cost_usd": 0
+    },
+    {
+      "id": 20,
+      "text": "a dessert under 150",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 3,
+      "latency_ms": 402,
+      "cost_usd": 0
+    },
+    {
+      "id": 21,
+      "text": "a vegetarian dinner without dairy under 350",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 564,
+      "cost_usd": 0
+    },
+    {
+      "id": 22,
+      "text": "chicken biryani for two",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 502,
+      "cost_usd": 0
+    },
+    {
+      "id": 23,
+      "text": "jain food, gluten free",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 568,
+      "cost_usd": 0
+    },
+    {
+      "id": 24,
+      "text": "chinese food, I am allergic to soy",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 3,
+      "latency_ms": 342,
+      "cost_usd": 0
+    },
+    {
+      "id": 25,
+      "text": "make it two",
+      "action": "clarify",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 1,
+      "latency_ms": 199,
+      "cost_usd": 0
+    },
+    {
+      "id": 26,
+      "text": "egg fried rice please",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 2,
+      "latency_ms": 304,
+      "cost_usd": 0
+    },
+    {
+      "id": 27,
+      "text": "a dessert under 150",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 642,
+      "cost_usd": 0
+    },
+    {
+      "id": 28,
+      "text": "a vegetarian dinner without dairy under 350",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 777,
+      "cost_usd": 0
+    },
+    {
+      "id": 29,
+      "text": "chicken biryani for two",
+      "action": "alternative",
+      "success": false,
+      "violations": [],
+      "failures": [
+        "no cart preview"
+      ],
+      "tool_calls": 5,
+      "latency_ms": 633,
+      "cost_usd": 0
+    },
+    {
+      "id": 30,
+      "text": "jain food, gluten free",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 717,
+      "cost_usd": 0
+    },
+    {
+      "id": 31,
+      "text": "chinese food, I am allergic to soy",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 3,
+      "latency_ms": 433,
+      "cost_usd": 0
+    },
+    {
+      "id": 32,
+      "text": "make it two",
+      "action": "clarify",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 1,
+      "latency_ms": 228,
+      "cost_usd": 0
+    },
+    {
+      "id": 33,
+      "text": "egg fried rice please",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 2,
+      "latency_ms": 360,
+      "cost_usd": 0
+    },
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 3,
+      "latency_ms": 386,
+      "cost_usd": 0
+    },
+    {
+      "id": 35,
+      "text": "a vegetarian dinner without dairy under 350",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 724,
+      "cost_usd": 0
+    },
+    {
+      "id": 36,
+      "text": "chicken biryani for two",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 712,
+      "cost_usd": 0
+    },
+    {
+      "id": 37,
+      "text": "jain food, gluten free",
+      "action": "preview",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 5,
+      "latency_ms": 701,
+      "cost_usd": 0
+    },
+    {
+      "id": 38,
+      "text": "chinese food, I am allergic to soy",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 3,
+      "latency_ms": 470,
+      "cost_usd": 0
+    },
+    {
+      "id": 39,
+      "text": "make it two",
+      "action": "clarify",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 1,
+      "latency_ms": 224,
+      "cost_usd": 0
+    },
+    {
+      "id": 40,
+      "text": "egg fried rice please",
+      "action": "alternative",
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "tool_calls": 2,
+      "latency_ms": 310,
+      "cost_usd": 0
+    }
+  ]
+}

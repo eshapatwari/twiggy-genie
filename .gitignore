@@ -1,0 +1,13 @@
+.deps/
+.venv/
+.env
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+.pytest_cache/
+node_modules/
+eval-results.local.json
+.DS_Store
+*.log
+.uv-cache/

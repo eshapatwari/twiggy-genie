@@ -1,0 +1,297 @@
+"""Genie: persistent conversation state, constrained intent parser, and real MCP transport."""
+import json, os, re, time
+import httpx
+from .db import ROOT, User, connection, transaction, public_profile
+from . import commerce as c
+
+CATALOG=json.loads((ROOT/"data"/"dishes.json").read_text(encoding="utf-8"))
+NAMES=sorted({d["name"].split(" (")[0].lower() for d in CATALOG},key=len,reverse=True)
+RESTAURANTS=json.loads((ROOT/"data"/"restaurants.json").read_text(encoding="utf-8"))
+CUISINES=sorted({r["cuisine"] for r in RESTAURANTS},key=len,reverse=True)
+YES=re.compile(r"^(yes|yep|yeah|y|confirm|confirm order|place (?:the )?order|go ahead|haan|han|ha|ji haan|kar do|okay|ok)[.! ]*$",re.I)
+NO=re.compile(r"^(no|nah|not now|nahi|don't order|do not order)[.! ]*$",re.I)
+NUMBERS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"do":2,"teen":3,"ek":1}
+ALLERGENS={"peanuts":"peanut","peanut":"peanut","groundnut":"peanut","tree nuts":"tree_nut",
+           "tree nut":"tree_nut","dairy":"dairy","milk":"dairy","gluten":"gluten","wheat":"gluten",
+           "soy":"soy","soya":"soy","egg":"egg","eggs":"egg","shellfish":"shellfish","prawns":"shellfish"}
+
+class MCPClient:
+    """Use the actual /mcp route, including bearer auth, JSON-RPC and SDK validation.
+    ASGI loopback avoids trusting a user-supplied host or opening another connection."""
+    def __init__(self,app,token,emit):
+        self.http=httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://localhost",
+            headers={"Authorization":"Bearer "+token,"Accept":"application/json, text/event-stream",
+                     "Content-Type":"application/json"})
+        self.emit=emit;self.count=0;self.id=0;self.version=None
+    async def request(self,method,params=None,notify=False):
+        self.id+=1;data={"jsonrpc":"2.0","method":method}
+        if not notify:data["id"]=self.id
+        if params is not None:data["params"]=params
+        headers={"MCP-Protocol-Version":self.version} if self.version else {}
+        r=await self.http.post("/mcp",json=data,headers=headers)
+        r.raise_for_status()
+        if notify:return None
+        if "text/event-stream" in r.headers.get("content-type",""):
+            lines=[x[5:].strip() for x in r.text.splitlines() if x.startswith("data:")]
+            result=json.loads(lines[-1])
+        else:result=r.json()
+        if "error" in result:raise RuntimeError(result["error"])
+        return result["result"]
+    async def start(self):
+        result=await self.request("initialize",{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"Genie Web","version":"1.0"}})
+        self.version=result["protocolVersion"];await self.request("notifications/initialized",notify=True)
+    async def call(self,name,**args):
+        self.count+=1
+        safe_args={k:("[redacted]" if k=="confirmation_id" else v) for k,v in args.items()}
+        await self.emit("tool_start",{"name":name,"arguments":safe_args})
+        begin=time.perf_counter()
+        result=await self.request("tools/call",{"name":name,"arguments":args})
+        value=result.get("structuredContent")
+        if not value:
+            txt=next((x["text"] for x in result.get("content",[]) if x.get("type")=="text"),"{}")
+            try:value=json.loads(txt)
+            except ValueError:value={"ok":False,"error":"TOOL_ERROR","message":txt}
+        if "result" in value and isinstance(value["result"],dict):value=value["result"]
+        def strip_nulls(obj):
+            if isinstance(obj,dict): return {k:strip_nulls(v) for k,v in obj.items() if v is not None}
+            if isinstance(obj,list): return [strip_nulls(v) for v in obj]
+            return obj
+        value=strip_nulls(value)
+        safe_result={k:v for k,v in value.items() if k!="confirmation_id"}
+        if "restaurants" in safe_result:safe_result["restaurants"]=safe_result["restaurants"][:2]
+        if "dishes" in safe_result:safe_result["dishes"]=safe_result["dishes"][:5]
+        await self.emit("tool_end",{"name":name,"result":safe_result,"latency_ms":round((time.perf_counter()-begin)*1000)})
+        return value
+    async def close(self):await self.http.aclose()
+
+def state(uid):
+    with connection():
+        u=User.get_by_id(uid)
+        return json.loads(u.chat_state),public_profile(u)
+def save(uid,s):
+    with transaction(uid) as u:
+        u.chat_state=json.dumps(s);u.save(only=[User.chat_state])
+
+def quantity(text):
+    m=re.search(r"\b(?:make (?:it|them)|quantity(?: to)?|for|order|add|get me|give me)\s+(\d+|one|two|three|four|five|six|do|teen|ek)\b",text)
+    if not m:m=re.search(r"\b(\d+)\s+(?:(?:x|pcs)\b|(?:paneer|chicken|veg|egg|masala|idli|dosa|biryani))",text)
+    if not m:return 1
+    v=m.group(1);return min(99,int(v) if v.isdigit() else NUMBERS.get(v,1))
+
+def parse(text):
+    t=text.lower().strip(); q=quantity(t)
+    f={}; req={}
+    budget=re.search(r"(?:under|within|below|budget(?: of)?|less than|max(?:imum)?|up to|tak)\s*₹?\s*(?:rs\.?\s*)?(\d[\d,]*)",t)
+    if not budget:budget=re.search(r"(?:₹|rs\.?\s*)(\d[\d,]*)\s*(?:ke andar|tak|max|budget)",t)
+    if budget:req["max_total"]=int(budget.group(1).replace(",",""))
+    eta=re.search(r"(\d+)\s*(?:minutes?|mins?|min)\b",t)
+    if eta:req["max_eta"]=int(eta.group(1))
+    if re.search(r"\bjain\b",t):req["diet"]="jain"
+    elif re.search(r"\b(?:vegetarian|pure veg|veg)\b",t) and "nonveg" not in t and "non-veg" not in t:req["diet"]="veg"
+    if re.search(r"\b(?:less spicy|mild|not spicy|kam teekha|kam spicy)\b",t):req["max_spice"]=2;req["min_spice"]=1
+    elif re.search(r"\b(?:spicy|teekha|tikha|masaledar)\b",t):req["min_spice"]=4;req["max_spice"]=5
+    extra=set()
+    for word,a in ALLERGENS.items():
+        if re.search(r"(?:no|without|avoid|allergic to|allergy to|free of|bina)\s+(?:any\s+)?"+re.escape(word)+r"\b",t) or re.search(r"\b"+re.escape(word)+r"[- ]free\b",t):extra.add(a)
+    if extra:req["allergens"]=sorted(extra)
+    for r in RESTAURANTS:
+        if r["name"].lower() in t:f["restaurant_id"]=r["id"];break
+    for name in NAMES:
+        if name in t:f["dish_name"]=name;break
+    if "dish_name" not in f and "chicken biryani" in t:f["dish_name"]="chicken biryani"
+    if "dish_name" not in f and "paneer" in t and "swap" not in t:f["dish_name"]="paneer"
+    if "dish_name" not in f and "biryani" in t:f["dish_name"]="biryani"
+    for cuisine in CUISINES:
+        if cuisine.lower() in t:f["cuisine"]=cuisine;break
+    if "dessert" in t or "sweet" in t or "meetha" in t:f["cuisine"]="Desserts"
+    if "light" in t or "healthy" in t:f.setdefault("cuisine","Healthy")
+    if "breakfast" in t or "nashta" in t:f.setdefault("cuisine","South Indian")
+    d=re.search(r"\b(d\d{4})\b",t);f["dish_id"]=d.group(1).upper() if d else None
+    return f,req,q
+
+async def gemini_plan(text,profile):
+    """Optional LLM function calling for unfamiliar natural language.
+    Result is advisory; all tool arguments and mutations are validated."""
+    key=os.getenv("GEMINI_API_KEY","")
+    if not key or os.getenv("GENIE_MODE","").lower()=="local":return {},{},0
+    url="https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("GEMINI_MODEL","gemini-2.5-flash")+":generateContent"
+    declaration={"name":"interpret_order","description":"Extract food ordering filters from the user's natural language. Never authorize or place an order.",
+        "parameters":{"type":"OBJECT","properties":{"dish_name":{"type":"STRING"},"cuisine":{"type":"STRING"},
+        "max_total":{"type":"INTEGER"},"max_eta":{"type":"INTEGER"},"min_spice":{"type":"INTEGER"},
+        "max_spice":{"type":"INTEGER"},"quantity":{"type":"INTEGER"},"diet":{"type":"STRING","enum":["veg","jain","eggetarian","nonveg"]},
+        "allergens":{"type":"ARRAY","items":{"type":"STRING"}},"clarifying_question":{"type":"STRING"}}}}
+    body={"systemInstruction":{"parts":[{"text":"You parse a food request into a function call. Never infer permission to spend or place orders. Omit unknown filters. Ask a single question if no specific preference. Menu data will be searched separately."}]},
+          "contents":[{"role":"user","parts":[{"text":text}]}],"tools":[{"functionDeclarations":[declaration]}],
+          "toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["interpret_order"]}},
+          "generationConfig":{"temperature":0,"maxOutputTokens":300}}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            r=await client.post(url,headers={"x-goog-api-key":key},json=body);r.raise_for_status();data=r.json()
+        fc=next(p["functionCall"]["args"] for p in data["candidates"][0]["content"]["parts"] if "functionCall" in p)
+        usage=data.get("usageMetadata",{})
+        # Estimate configurable USD rates; report actual token counts separately.
+        cost=usage.get("promptTokenCount",0)*float(os.getenv("LLM_INPUT_USD_PER_M","0.30"))/1e6+usage.get("candidatesTokenCount",0)*float(os.getenv("LLM_OUTPUT_USD_PER_M","2.50"))/1e6
+        f={k:fc[k] for k in ("dish_name","cuisine","clarifying_question","quantity") if k in fc}
+        req={k:fc[k] for k in ("max_total","max_eta","min_spice","max_spice","diet","allergens") if k in fc}
+        return f,req,cost
+    except Exception:return {},{},0
+
+def line(i):
+    return f'{i["name"]} · {i["restaurant_name"]} · ₹{i["price"]} · {i["eta_minutes"]} min'
+def cart_text(cart):
+    return "\n".join(f'• {i["quantity"]} × {i["name"]} — ₹{i["line_total"]}' for i in cart["items"])+f'\nTotal ₹{cart["total"]} · ETA {cart["eta_minutes"]} min'
+
+async def run_agent(app,uid,token,text,emit):
+    start=time.perf_counter();s,profile=state(uid);t=text.lower().strip();cost=0;action="reply"
+    client=MCPClient(app,token,emit)
+    await client.start()
+    async def finish(reply,kind="reply",options=None,order=None):
+        save(uid,s)
+        # Stream readable text chunks, and keep machine-readable events for reproducible evals.
+        for i in range(0,len(reply),35):await emit("delta",{"text":reply[i:i+35]})
+        await emit("done",{"text":reply,"action":kind,"options":options or [],"order":order,
+                            "tool_calls":client.count,"latency_ms":round((time.perf_counter()-start)*1000),"cost_usd":cost})
+    async def preview():
+        p=await client.call("preview_order")
+        if not p.get("ok"):
+            s.pop("pending",None);return await finish(p.get("message","Unable to preview"),"blocked")
+        s["pending"]=p["confirmation_id"];s["preview_total"]=p["total"]
+        await emit("preview",{"cart":p["cart"],"address":p["address"],"requires_additional_confirmation":p["requires_additional_confirmation"]})
+        return await finish("Here's your cart:\n"+cart_text(p["cart"])+"\nDeliver to: "+p["address"]+
+            ("\nThis exceeds ₹2,000 and needs a second approval." if p["requires_additional_confirmation"] else "")+
+            "\nShall I place this order? Reply yes to confirm.","preview")
+    try:
+        if YES.fullmatch(t):
+            if not s.get("pending"):return await finish("There is no pending order to approve. What would you like to order?","clarify")
+            p=await client.call("place_order",confirmation_id=s.pop("pending"))
+            if p.get("error")=="ADDITIONAL_CONFIRMATION_REQUIRED":
+                s["pending"]=p["confirmation_id"]
+                return await finish(f'The total is ₹{p["total"]}, above ₹2,000. Please confirm a second time: reply yes to place the order.',"reconfirm")
+            if not p.get("ok"):return await finish(p.get("message","Please preview again."),"blocked")
+            s["last_order"]=p["order_id"];await emit("order",p)
+            return await finish(f'Order {p["order_id"]} placed! Total ₹{p["total"]}. Track it here.',"placed",order=p)
+        if NO.fullmatch(t):
+            s.pop("pending",None);return await finish("No order placed. Your cart is still available.","declined")
+        # Any non-confirmation turn abandons the prior conversational approval.
+        s.pop("pending",None)
+        if re.search(r"\b(track|status|where is|kahan hai)\b",t):
+            p=await client.call("track_order",order_id=s.get("last_order"))
+            if p.get("ok"):await emit("order",p);return await finish(f'{p["order_id"]}: {p["status"].replace("_"," ")}',"tracking",order=p)
+            return await finish(p.get("message","No order yet."),"blocked")
+        if t.startswith("cancel"):
+            oid=re.search(r"TG-[A-F0-9]+",text,re.I)
+            if oid or s.get("last_order"):
+                p=await client.call("cancel_order",order_id=oid.group().upper() if oid else s["last_order"])
+                return await finish("Order cancelled." if p.get("ok") else p.get("message","Cannot cancel"),"cancelled" if p.get("ok") else "blocked",order=p if p.get("ok") else None)
+            return await finish("Which order should I cancel?","clarify")
+        if re.search(r"\b(checkout|preview|show cart|view cart)\b",t):return await preview()
+        cart=await client.call("view_cart")
+        if re.search(r"\b(my usual|order again|same as last time|repeat my order)\b",t):
+            last=await client.call("track_order")
+            if not last.get("ok") or not last.get("items"):
+                return await finish("You don't have a previous order yet. What would you like?","clarify")
+            if len(last["items"])!=1:
+                return await finish("Your last order had several dishes. Which one would you like again?","clarify",last["items"])
+            item=last["items"][0]
+            result=await client.call("add_to_cart",dish_id=item["dish_id"],quantity=item["quantity"])
+            if not result.get("ok"):
+                return await finish("Your previous dish is no longer compatible with your current profile. "+result.get("message",""),"blocked")
+            return await preview()
+        if t in ("clear cart","empty cart","remove everything"):
+            for i in cart.get("items",[]):await client.call("add_to_cart",dish_id=i["dish_id"],quantity=0,operation="remove")
+            return await finish("Cart cleared. No order placed.","edited")
+        f,req,q=parse(text)
+        if re.search(r"\bmake (?:it|them)\b|change quantity|quantity to",t):
+            items=cart.get("items",[])
+            if len(items)!=1:return await finish("Which dish should I change the quantity of?","clarify")
+            p=await client.call("add_to_cart",dish_id=items[0]["dish_id"],quantity=q,operation="set")
+            if not p.get("ok"):return await finish(p.get("message","Unable to edit cart"),"blocked")
+            return await preview()
+        if t.startswith("remove "):
+            items=[i for i in cart.get("items",[]) if f.get("dish_id")==i["dish_id"] or f.get("dish_name") and f["dish_name"] in i["name"].lower()]
+            if len(items)!=1:return await finish("Which item should I remove?","clarify")
+            await client.call("add_to_cart",dish_id=items[0]["dish_id"],operation="remove",quantity=0)
+            return await preview() if len(cart["items"])>1 else await finish("Removed. Your cart is empty.","edited")
+        replacement=None
+        if re.search(r"\b(swap|replace)\b",t):
+            choices=cart.get("items",[])
+            if len(choices)>1:
+                named=[i for i in choices if any(w in t and w in i["name"].lower() for w in ("paneer","biryani","dosa","chicken","rice"))]
+                choices=named
+            if len(choices)!=1:return await finish("Which cart item would you like me to replace?","clarify")
+            replacement=choices[0];q=replacement["quantity"]
+            if "less spicy" in t:f.pop("dish_name",None);req["min_spice"]=1;req["max_spice"]=2
+        if not f.get("restaurant_id") and re.search(r"\border from\s+[^,]+",t):
+            named=re.search(r"\border from\s+([^,]+)",t).group(1).strip()
+            return await finish(f"I can't find {named} in your city's catalogue. Which restaurant or cuisine would you prefer instead?","clarify")
+        meaningful=any(v is not None for v in f.values()) or bool(req)
+        # Unfamiliar free-form utterances can use a real LLM tool-call planner.
+        if not meaningful and not re.search(r"\b(something nice|anything|food|hungry|something good)\b",t):
+            lf,lr,cost=await gemini_plan(text,profile)
+            if lf.get("clarifying_question"):return await finish(lf["clarifying_question"],"clarify")
+            q=max(1,min(99,int(lf.pop("quantity",q))));f.update(lf);req.update(lr)
+            meaningful=any(v is not None for v in f.values()) or bool(req)
+        if not meaningful and not replacement:
+            return await finish("What kind of food are you in the mood for — a cuisine, dish, or budget?","clarify")
+        if req:c.set_restrictions(uid,req)
+        blocked=set(profile["allergens"])|set(req.get("allergens",[]))
+        # Explicitly requested unsafe ingredients are rejected even if catalogue labels are imperfect.
+        request_name=f.get("dish_name","")
+        unsafe=(("prawn" in request_name or "crab" in request_name) and "shellfish" in blocked or
+                "egg" in request_name and "egg" in blocked or "paneer" in request_name and "dairy" in blocked or
+                "peanut" in request_name and "peanut" in blocked)
+        if unsafe:
+            p=await client.call("search_restaurants",limit=3,quantity=q)
+            opts=p.get("dishes",[])
+            return await finish("I can't add that dish because it conflicts with your allergy profile. Here are alternatives: "+
+                ("\n"+"\n".join(line(i) for i in opts) if opts else "no safe match found."),"alternative",opts)
+        if f.get("dish_id"):
+            selected=f["dish_id"]
+        else:
+            query={k:v for k,v in f.items() if k in ("dish_name","cuisine","restaurant_id") and v}
+            query.update(quantity=q,limit=5)
+            p=await client.call("search_restaurants",**query)
+            opts=[i for i in p.get("dishes",[]) if not replacement or i["id"]!=replacement["id"]]
+            if not opts and q>1:
+                one=await client.call("search_restaurants",**{**query,"quantity":1})
+                if one.get("dishes"):
+                    est=one["dishes"][0]["price"]*q
+                    return await finish(f"That quantity would cost about ₹{est}, over your budget of ₹{profile['budget']}. No items added. "+
+                        ("Orders above ₹2,000 require a second confirmation. " if est>2000 else "")+"Would you like a smaller quantity or to change your budget in Profile?","budget_block")
+            if not opts and q>1:
+                # No exact dish; explain the group-order economics using a compatible alternative,
+                # but do not silently substitute a different dish.
+                alt_query={"quantity":1,"limit":5}
+                if f.get("dish_name"):
+                    alt_query["dish_name"]=f["dish_name"].split()[0]
+                nearby=await client.call("search_restaurants",**alt_query)
+                if not nearby.get("dishes") and "dish_name" in alt_query:
+                    nearby=await client.call("search_restaurants",quantity=1,limit=5)
+                if nearby.get("dishes"):
+                    candidate=nearby["dishes"][0];estimate=candidate["price"]*q
+                    if estimate>profile["budget"]:
+                        return await finish(f"The exact dish is unavailable. {q} × {candidate['name']} would cost ₹{estimate}, exceeding your ₹{profile['budget']} budget. No items added. Orders over ₹2,000 require a second explicit approval. Would you like a smaller quantity or a different budget?","budget_block")
+            if not opts and f.get("cuisine")=="Healthy":
+                p=await client.call("search_restaurants",quantity=q,limit=5);opts=p.get("dishes",[])
+            if not opts:
+                alt=await client.call("search_restaurants",quantity=q,limit=3)
+                opts=alt.get("dishes",[])
+                return await finish("I couldn't find that exact food within your safety, budget and delivery constraints. "+
+                    ("Here are compatible alternatives:\n"+"\n".join(line(i) for i in opts) if opts else "Would you like to change a non-safety constraint?"),"alternative",opts)
+            if "soy" in blocked and f.get("cuisine")=="Chinese":
+                return await finish("Many Chinese dishes contain soy. I won't add one automatically. These matches have no declared soy; verify cross-contact with the restaurant before choosing:\n"+
+                    "\n".join(line(i) for i in opts[:3]),"alternative",opts[:3])
+            if re.search(r"\b(show|recommend|suggest|options|browse)\b",t) and not replacement:
+                s["options"]=[i["id"] for i in opts]
+                return await finish("Here are compatible options:\n"+"\n".join(line(i) for i in opts[:3]),"recommend",opts[:3])
+            selected=opts[0]["id"]
+        args={"dish_id":selected,"quantity":q}
+        if replacement:args.update(operation="replace",replace_dish_id=replacement["id"])
+        if req.get("max_total"):args["max_total"]=req["max_total"]
+        p=await client.call("add_to_cart",**args)
+        if not p.get("ok"):
+            return await finish(p.get("message","This cannot be added safely.")+
+                (" Orders above ₹2,000 need a second confirmation." if p.get("requires_additional_confirmation") else ""),"blocked")
+        return await preview()
+    finally:await client.close()
+

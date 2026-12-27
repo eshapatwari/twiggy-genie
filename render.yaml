@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: twiggy-genie-db
+          property: connectionString
+      - key: ENABLE_EVAL_TOKEN
+        value: "true"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GENIE_MODE
+        value: "hybrid"
+databases:
+  - name: twiggy-genie-db
+    plan: free
