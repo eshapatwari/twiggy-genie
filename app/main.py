@@ -83,6 +83,10 @@ def profile(uid=Depends(auth)):
     with connection():return public_profile(User.get_by_id(uid))
 @app.put("/api/profile")
 def save_profile(body:c.Profile,uid=Depends(auth)):return c.update_profile(uid,body)
+@app.get("/api/availability")
+def availability(uid=Depends(auth)):return c.catalogue_summary(uid)
+@app.post("/api/chat/reset")
+def reset_chat(uid=Depends(auth)):return c.reset_conversation(uid)
 @app.get("/api/restaurants")
 def restaurants(query:str|None=None,cuisine:str|None=None,diet:c.Diet|None=None,max_price:int|None=None,
                 min_rating:float|None=None,max_eta_minutes:int|None=None,veg_only:bool|None=None,

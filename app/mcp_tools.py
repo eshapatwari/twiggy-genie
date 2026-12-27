@@ -68,6 +68,25 @@ class CartInfo(TypedDict):
     eta_minutes:int
     requires_additional_confirmation:bool
 
+class AvailabilityExample(TypedDict):
+    name:str
+    price:int
+    eta_minutes:int
+    taste:Literal["sweet","savory"]
+
+class SearchDiagnostics(TypedDict):
+    city:str
+    matching_catalogue_count:int
+    matching_open_count:int
+    matching_safe_count:int
+    matching_cheapest:AvailabilityExample|None
+    city_safe_count:int
+    city_cheapest:AvailabilityExample|None
+    city_affordable_count:int
+    city_affordable_example:AvailabilityExample|None
+    quantity:int
+    unit_budget:int
+
 class Result(TypedDict):
     ok:bool
     error:NotRequired[str|None]
@@ -76,6 +95,7 @@ class Result(TypedDict):
     restaurant:NotRequired[RestaurantInfo|None]
     dishes:NotRequired[list[DishInfo]|None]
     count:NotRequired[int|None]
+    diagnostics:NotRequired[SearchDiagnostics|None]
     budget_cap:NotRequired[int|None]
     budget:NotRequired[int|None]
     currency:NotRequired[str|None]

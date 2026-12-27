@@ -74,6 +74,8 @@ Example flow: search_restaurants → add_to_cart → preview_order → display s
 - PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. The simulator advances by elapsed wall time, persisting status events when observed; SSE pushes changes to the UI. Orders may be cancelled before PREPARING.
 - Allergen labels describe supplied data and inferred named ingredients, not real kitchen cross-contact assurances.
 
+When no exact match exists, search returns read-only catalogue diagnostics (matching stock, opening, safety, minimum eligible price). Genie explains the specific issue and suggests real alternatives without silently removing safety or budget constraints. Welcome cards are generated from currently available compatible dishes for the user’s city and budget. For example, Chennai has no dessert listings and the cheapest open vegetarian listing is INR 184, so a dessert request under INR 150 is correctly unavailable.
+
 ## Evals and tests
 
     python -m pytest -q tests
@@ -90,8 +92,8 @@ The evaluation harness runs all 40 supplied requests as fresh users through the 
 | Intents evaluated | 40 |
 | Strict task success | 38/40 (95%) |
 | Observed constraint violations | 0 |
-| Mean tool calls per intent | 3.73 |
-| Mean end-to-end latency | 773.88 ms |
+| Mean tool calls per intent | 3.62 |
+| Mean end-to-end latency | 684.77 ms |
 | Total external LLM cost | USD 0.00 (local mode) |
 | Regression tests | 10 passed |
 | Official MCP client | Passed: list all eight tools, search, add, preview, place, replay rejection |

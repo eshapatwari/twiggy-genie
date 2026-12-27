@@ -73,7 +73,7 @@ def taste_of(r):return "sweet" if r.cuisine=="Desserts" else "savory"
 
 def restrictions(u):return json.loads(u.restrictions or "{}")
 
-def permitted(u,d,r,extra=None,diet=None,open_only=True):
+def permitted(u,d,r,extra=None,diet=None,open_only=True,preferences=True):
     if r.city!=u.city:return "CITY_MISMATCH"
     if open_only and not r.is_open:return "RESTAURANT_CLOSED"
     req=restrictions(u); diets=[u.diet]
@@ -83,6 +83,7 @@ def permitted(u,d,r,extra=None,diet=None,open_only=True):
         return "DIET_VIOLATION"
     blocked=set(json.loads(u.allergens))|set(req.get("allergens",[]))|{allergen(x) for x in (extra or [])}
     if allergens_of(d)&blocked:return "ALLERGEN_VIOLATION"
+    if not preferences:return None  # read-only availability diagnosis; never used for cart writes
     if req.get("taste") and taste_of(r)!=req["taste"]:return "TASTE_VIOLATION"
     if req.get("max_eta") and d.prep_minutes+travel(u,r)>req["max_eta"]:return "ETA_VIOLATION"
     if req.get("min_spice") and d.spice_level<req["min_spice"]:return "SPICE_VIOLATION"
@@ -112,6 +113,46 @@ def restaurant_data(u,r):
 
 def matches(q,text):
     return not q or all(word in norm(text) for word in re.findall(r"[\w]+",norm(q)))
+
+def city_catalogue(u):
+    return Dish.select(Dish,Restaurant).join(Restaurant).where(Restaurant.city==u.city)
+
+def catalogue_diagnostics(u,quantity,limitprice,cuisine=None,dish_name=None,restaurant_id=None,query=None,
+                         taste=None,extras=None,diet=None,veg_type=None):
+    """Explain empty searches with real catalogue facts. Never return unsafe or over-budget
+    items as selectable search results; examples here are informational names/prices only."""
+    requested_taste=taste or restrictions(u).get("taste")
+    matching_catalogue=matching_open=0;matching_safe=[];city_safe=[]
+    for d in city_catalogue(u):
+        r=d.restaurant
+        target=(not cuisine or norm(cuisine) in norm(r.cuisine)) and (not dish_name or matches(dish_name,d.name)) and (not restaurant_id or restaurant_id==r.id) and matches(query,r.name+" "+r.cuisine+" "+d.name) and (not requested_taste or requested_taste==taste_of(r))
+        if target:matching_catalogue+=1
+        if not r.is_open:continue
+        if target:matching_open+=1
+        if permitted(u,d,r,extras,diet,preferences=False) or (veg_type and d.veg_type!=veg_type):continue
+        entry={"name":d.name,"price":d.price,"eta_minutes":d.prep_minutes+travel(u,r),"taste":taste_of(r)}
+        city_safe.append(entry)
+        if target:matching_safe.append(entry)
+    def cheapest(items):return min(items,key=lambda x:(x["price"],x["eta_minutes"],x["name"]),default=None)
+    affordable=[x for x in city_safe if x["price"]<=limitprice]
+    return {"city":u.city,"matching_catalogue_count":matching_catalogue,"matching_open_count":matching_open,
+            "matching_safe_count":len(matching_safe),"matching_cheapest":cheapest(matching_safe),
+            "city_safe_count":len(city_safe),"city_cheapest":cheapest(city_safe),"city_affordable_count":len(affordable),
+            "city_affordable_example":cheapest(affordable),"quantity":quantity,"unit_budget":limitprice}
+
+def catalogue_summary(uid):
+    """Live welcome suggestions based on actual open inventory and the user's safety profile."""
+    with connection():
+        u=User.get_by_id(uid);cuisines={};best=None
+        for d in city_catalogue(u):
+            r=d.restaurant
+            if permitted(u,d,r,preferences=False):continue
+            info=cuisines.setdefault(r.cuisine,{"cuisine":r.cuisine,"min_price":d.price,"count":0,"affordable_count":0})
+            info["min_price"]=min(info["min_price"],d.price);info["count"]+=1
+            if d.price<=u.budget:info["affordable_count"]+=1
+            if best is None or d.price<best["price"]:best={"name":d.name,"price":d.price}
+        return {"ok":True,"city":u.city,"budget":u.budget,"cheapest":best,
+                "cuisines":sorted(cuisines.values(),key=lambda x:(-x["affordable_count"],x["min_price"]))}
 
 def search_restaurants(uid,query=None,city=None,cuisine=None,diet=None,veg_only=None,
     max_price=None,min_rating=None,max_eta_minutes=None,spice_level=None,min_spice=None,max_spice=None,
@@ -159,8 +200,10 @@ def search_restaurants(uid,query=None,city=None,cuisine=None,diet=None,veg_only=
         restaurants.sort(key=lambda x:(-x["rating"],x["eta_minutes"]))
         if sort_by=="price":restaurants.sort(key=lambda x:x["minimum_price"])
         if sort_by=="eta":restaurants.sort(key=lambda x:x["eta_minutes"])
-        return {"ok":True,"restaurants":restaurants[:limit],"dishes":dishes[:limit],"count":len(dishes),
+        result={"ok":True,"restaurants":restaurants[:limit],"dishes":dishes[:limit],"count":len(dishes),
                 "budget_cap":cap(u),"currency":"INR"}
+        if not dishes:result["diagnostics"]=catalogue_diagnostics(u,quantity,limitprice,cuisine,dish_name,restaurant_id,query,taste,extras,diet,veg_type)
+        return result
 
 def get_menu(uid,restaurant_id,max_price=None,diet=None,exclude_allergens=None,max_eta_minutes=None,
              min_spice=None,max_spice=None,veg_only=None):
@@ -246,6 +289,15 @@ def set_restrictions(uid,changes,reset=False):
         if new!=old:
             u.restrictions=json.dumps(new);u.cart_revision+=1;u.save(only=[User.restrictions,User.cart_revision])
         return new
+
+def reset_conversation(uid):
+    """Clear transient preferences/approval while retaining cart and stated safety limits."""
+    with transaction(uid) as u:
+        old=restrictions(u)
+        u.restrictions=json.dumps({k:old[k] for k in ("diet","allergens") if k in old})
+        u.chat_state="{}";u.cart_revision+=1
+        u.save(only=[User.restrictions,User.chat_state,User.cart_revision])
+        return {"ok":True}
 
 def update_profile(uid,profile):
     with transaction(uid) as u:

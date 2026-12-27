@@ -11,6 +11,10 @@ CATALOG=json.loads((ROOT/"data"/"dishes.json").read_text(encoding="utf-8"))
 NAMES=sorted({d["name"].split(" (")[0].lower() for d in CATALOG},key=len,reverse=True)
 RESTAURANTS=json.loads((ROOT/"data"/"restaurants.json").read_text(encoding="utf-8"))
 CUISINES=sorted({r["cuisine"] for r in RESTAURANTS},key=len,reverse=True)
+CATALOG_CUISINE={r["id"]:r["cuisine"] for r in RESTAURANTS}
+CATALOG_TASTES={}
+for dish in CATALOG:
+    CATALOG_TASTES.setdefault(dish["name"].split(" (")[0].lower(),set()).add("sweet" if CATALOG_CUISINE[dish["restaurant_id"]]=="Desserts" else "savory")
 YES=re.compile(r"^(yes|yep|yeah|y|confirm|confirm order|place (?:the )?order|go ahead|haan|han|ha|ji haan|haan kar do|haan order kar do|kar do|order kar do|okay|ok)[.! ]*$",re.I)
 NO=re.compile(r"^(no|nah|not now|nahi|nahi chahiye|mat karo|order mat karo|don't order|do not order)[.! ]*$",re.I)
 NUMBERS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"do":2,"teen":3,"ek":1}
@@ -196,6 +200,11 @@ def parse(text):
         elif re.search(r"\b(?:pasta|lasagna|lasagne|risotto|steak|shawarma|kebabs?)\b",name):req.setdefault("taste","savory")
         elif re.search(r"\b(?:ice cream|cakes?|waffles?|pancakes?|tiramisu|doughnuts?|donuts?|cookies?|cheesecake|cupcakes?)\b",name):
             req.setdefault("taste","sweet");f["alternative_cuisine"]="Desserts"
+        # An explicit named dish can replace an old sweet/savory preference.
+        if name and "swap" not in t and "replace" not in t:
+            tastes=set().union(*(v for k,v in CATALOG_TASTES.items() if c.matches(name,k)))
+            if len(tastes)==1:req.setdefault("taste",next(iter(tastes)))
+    if f.get("cuisine") in CUISINES:req.setdefault("taste","sweet" if f["cuisine"]=="Desserts" else "savory")
     return f,req,q
 
 async def gemini_plan(text,profile):
@@ -264,6 +273,33 @@ def line(i):
 def cart_text(cart):
     return "\n".join(f'• {i["quantity"]} × {i["name"]} — ₹{i["line_total"]}' for i in cart["items"])+f'\nTotal ₹{cart["total"]} · ETA {cart["eta_minutes"]} min'
 
+def explain_unavailable(diag,label,profile):
+    """Explain which constraint failed, using factual read-only search diagnostics."""
+    if not diag:return "No compatible dishes fit your current preferences. Your cart is unchanged. Would you like to change the food type, budget or delivery time?"
+    city=diag["city"];q=diag["quantity"];budget=diag["unit_budget"]*q
+    requested=label or "that food"
+    if diag["matching_catalogue_count"]==0:
+        first=f"There are no {requested} listings in the supplied {city} catalogue." if label else f"That food is not listed in the supplied {city} catalogue."
+    elif diag["matching_open_count"]==0:
+        first=f"The matching listings in {city} are currently closed."
+    elif diag["matching_safe_count"]==0:
+        first=f"The matching food in {city} doesn't meet your diet or declared allergen restrictions. I won't relax those."
+    else:
+        x=diag.get("matching_cheapest")
+        if x and x["price"]*q>budget:
+            first=f"The least expensive compatible option for {requested} is {x['name']} at INR {x['price']*q} for the requested quantity, above your INR {budget} limit."
+        else:first=f"The listed options for {requested} don't fit all your current delivery time, spice or price constraints."
+    city_min=diag.get("city_cheapest");within=diag.get("city_affordable_example")
+    if not city_min:return first+f" There are no open dishes matching your safety profile in {city}. Your cart is unchanged."
+    if city_min["price"]*q>budget:
+        cheapest=city_min["price"]*q
+        first+=f" Even the cheapest open dish matching your safety profile is {city_min['name']} at INR {cheapest}, above your INR {budget} budget."
+        if cheapest>profile["budget"]:first+=f" Would you like to change your budget to INR {cheapest} or more in Food Preferences and consider a different dish?"
+        else:first+=f" Would you like to increase this order's budget to INR {cheapest} or more and consider a different dish?"
+    elif within:
+        first+=f" If you're open to a different food type or delivery preference, {within['name']} is listed at INR {within['price']*q} ({within['eta_minutes']} min). Would you like to consider this alternative?"
+    return first+" Your cart is unchanged; nothing has been ordered."
+
 async def run_agent(app,uid,token,text,emit):
     start=time.perf_counter();s,profile=state(uid);raw=text.lower().strip();t=normalize_hinglish(text);cost=0;action="reply";budget_note=""
     client=MCPClient(app,token,emit)
@@ -286,9 +322,9 @@ async def run_agent(app,uid,token,text,emit):
             seen.add(name);out.append(item)
             if len(out)>=limit:break
         return out
-    async def offer(prefix,items,kind="alternative",quantity=1,replace=None,add=False):
+    async def offer(prefix,items,kind="alternative",quantity=1,replace=None,add=False,diagnostics=None,label=None):
         opts=distinct_options(items)
-        if not opts:return await finish("No compatible alternative fits the current constraints. Your cart is unchanged. Would you like to adjust your budget, delivery time or spice preference?",kind)
+        if not opts:return await finish(explain_unavailable(diagnostics,label,profile),kind)
         s["offered"]={"ids":[i["id"] for i in opts],"quantity":quantity,"replace_id":replace["id"] if replace else None,"add":add}
         shown=[{**i,"quantity":quantity,"line_total":i["price"]*quantity} for i in opts]
         lines=[line(i)+(f" ({quantity} x, INR {i['line_total']} total)" if quantity>1 else "") for i in shown]
@@ -333,7 +369,7 @@ async def run_agent(app,uid,token,text,emit):
             meal,cuisine=meal_period()
             matches=await client.call("search_restaurants",cuisine=cuisine,limit=20)
             if not matches.get("dishes"):matches=await client.call("search_restaurants",limit=20)
-            return await offer(f"It's {meal} time in India. Here are choices that fit your current preferences:",matches.get("dishes",[]),"recommend")
+            return await offer(f"It's {meal} time in India. Here are choices that fit your current preferences:",matches.get("dishes",[]),"recommend",diagnostics=matches.get("diagnostics"))
         if re.search(r"\b(my usual|order again|same as last time|repeat my order)\b",t):
             last=await client.call("track_order")
             if not last.get("ok") or not last.get("items"):
@@ -431,10 +467,10 @@ async def run_agent(app,uid,token,text,emit):
         if unsafe:
             p=await client.call("search_restaurants",limit=20,quantity=q,max_total=remaining)
             opts=p.get("dishes",[])
-            return await offer("I can't add that dish because it conflicts with your allergy profile. Here are alternatives:",opts,quantity=q,replace=replacement,add=explicit_add)
+            return await offer("I can't add that dish because it conflicts with your allergy profile. Here are alternatives:",opts,quantity=q,replace=replacement,add=explicit_add,diagnostics=p.get("diagnostics"))
         if missing_restaurant:
             alt=await client.call("search_restaurants",quantity=q,limit=20,max_total=remaining)
-            return await offer("I couldn't find that restaurant in your delivery city's catalogue. Other compatible options:",alt.get("dishes",[]),quantity=q,replace=replacement,add=explicit_add)
+            return await offer("I couldn't find that restaurant in your delivery city's catalogue. Other compatible options:",alt.get("dishes",[]),quantity=q,replace=replacement,add=explicit_add,diagnostics=alt.get("diagnostics"))
         if f.get("dish_id"):
             selected=f["dish_id"]
         else:
@@ -443,6 +479,12 @@ async def run_agent(app,uid,token,text,emit):
             if explicit_add and current_items and not replacement:query["max_total"]=remaining
             p=await client.call("search_restaurants",**query)
             opts=[i for i in p.get("dishes",[]) if not replacement or i["id"]!=replacement["id"]]
+            diag=p.get("diagnostics")
+            label=f.get("dish_name") or ("dessert" if f.get("cuisine")=="Desserts" else f.get("cuisine"))
+            if not opts and q==1 and diag and not diag.get("city_affordable_count") and explicit_add and current_items and not replacement:
+                return await finish(f"There is INR {remaining} left in your budget, and no compatible additional dish fits. Would you like me to replace an existing item instead?","budget_block")
+            if not opts and q==1 and diag and (not diag.get("city_affordable_count") or (f.get("cuisine")=="Desserts" and not diag.get("matching_catalogue_count"))):
+                return await finish(explain_unavailable(diag,label,profile),"alternative")
             if not opts and q>1:
                 one=await client.call("search_restaurants",**{**query,"quantity":1})
                 if one.get("dishes"):
@@ -475,7 +517,7 @@ async def run_agent(app,uid,token,text,emit):
                     return await finish(f"There is INR {remaining} left in your budget, and no compatible additional dish fits. Would you like me to replace an existing item instead?","budget_block")
                 name=f.get("dish_name")
                 prefix=f"I couldn't find {name} within your safety, budget and delivery constraints." if name else "I couldn't find that exact food within your safety, budget and delivery constraints."
-                return await offer(prefix+" Here are compatible alternatives:",alt.get("dishes",[]),quantity=q,replace=replacement,add=explicit_add)
+                return await offer(prefix+" Here are compatible alternatives:",alt.get("dishes",[]),quantity=q,replace=replacement,add=explicit_add,diagnostics=diag or alt.get("diagnostics"),label=label)
             if "soy" in blocked and f.get("cuisine")=="Chinese":
                 return await offer("Many Chinese dishes contain soy. I won't add one automatically. These matches have no declared soy; verify cross-contact with the restaurant before choosing:",opts,quantity=q,replace=replacement,add=explicit_add)
             if recommend and not replacement:

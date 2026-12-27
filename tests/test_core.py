@@ -239,6 +239,26 @@ def test_mcp_protocol_and_chat():
         assert client.get("/api/groups/current",headers=guest_headers).raise_for_status().json()["host"] is False
         assert client.post("/api/groups/import",headers=guest_headers).status_code==400
 
+        # A genuine empty catalogue result explains actual city and price constraints.
+        token=client.post("/api/eval/token",json={"city":"Chennai","diet":"veg","allergens":[],"budget":150}).json()["token"]
+        h={**h,"Authorization":"Bearer "+token}
+        result=chat_done("Recommend a dessert under 150")
+        assert result["action"]=="alternative",result
+        assert all(x in result["text"].lower() for x in ("chennai","dessert","184","150")),result
+        assert not result["options"]
+        assert not client.get("/api/cart",headers=h).json()["items"]
+        inventory=client.get("/api/availability",headers=h).raise_for_status().json()
+        assert inventory["cheapest"]["price"]==184
+        assert all(not x["affordable_count"] and x["cuisine"]!="Desserts" for x in inventory["cuisines"])
+        client.put("/api/profile",headers=h,json={"city":"Chennai","diet":"veg","allergens":[],"budget":200}).raise_for_status()
+        client.post("/api/chat/reset",headers=h).raise_for_status()
+        result=chat_done("Recommend South Indian food under 200")
+        assert result["action"]=="recommend" and result["options"],result
+        assert all(i["price"]<=200 and i["veg_type"]=="veg" for i in result["options"])
+        assert chat_done("Choose "+result["options"][0]["dish_id"])["action"]=="preview"
+        assert client.get("/api/orders",headers=h).json()["orders"]==[]
+
+
 
 
 
