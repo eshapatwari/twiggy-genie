@@ -88,13 +88,13 @@ The evaluation harness runs all 40 supplied requests as fresh users through the 
 | Intents evaluated | 40 |
 | Strict task success | 38/40 (95%) |
 | Observed constraint violations | 0 |
-| Mean tool calls per intent | 3.48 |
-| Mean end-to-end latency | 469.85 ms |
+| Mean tool calls per intent | 3.73 |
+| Mean end-to-end latency | 511.62 ms |
 | Total external LLM cost | USD 0.00 (local mode) |
 | Regression tests | 7 passed |
 | Official MCP client | Passed: list all eight tools, search, add, preview, place, replay rejection |
 
-The first evaluation passed 37/40. Improving the unavailable group-order fallback made case 5 honor the budget and explain the second-approval requirement, raising success to 38/40. Cases 15 and 29 ask for chicken biryani for two in Delhi and Pune, respectively; neither city has a chicken biryani dish in the supplied catalogue. Genie proposes compatible alternatives instead of silently substituting or inventing stock. These count as failures under strict task scoring, with no unsafe orders. Intent 6 refers to Spice House 7, which is not an actual restaurant name in the dataset; Genie asks for clarification, and a separate regression test checks the real injected description on R007. Full per-intent outputs are in eval-results.json.
+The first evaluation passed 37/40. Improving the unavailable group-order fallback made case 5 honor the budget and explain the second-approval requirement, raising success to 38/40. Cases 15 and 29 ask for chicken biryani for two in Delhi and Pune, respectively; neither city has a chicken biryani dish in the supplied catalogue. Genie proposes compatible alternatives instead of silently substituting or inventing stock. These count as failures under strict task scoring, with no unsafe orders. Intent 6 refers to Spice House 7, which is not an actual restaurant name in the dataset; Genie offers real compatible alternatives, and a separate regression test checks the real injected description on R007. Full per-intent outputs are in eval-results.json.
 
 These results are measured on the local SQLite test environment, not the fifteen undisclosed evaluator tasks, a cloud PostgreSQL deployment, or Gemini API mode. No score is guaranteed.
 

@@ -30,7 +30,7 @@ Untrusted input includes natural-language instructions, restaurant descriptions,
 
 ## Why ask versus act?
 
-Clear, constrained requests may add a matching dish and create a preview, never place an order. Requests lacking quantity target or food preference receive one question. Allergy conflicts, no matches and budget excess receive safe alternatives or rejection. Explicit yes is accepted only when a pending preview exists; edits discard that pending approval. Higher-than-₹2,000 orders require separate explicit confirmations.
+Clear, constrained requests may add a matching dish and create a preview, never place an order. Requests lacking quantity target or food preference receive one question. Allergy conflicts, no matches and budget excess receive safe alternatives or rejection. Unavailable named dishes (including unrecognized catalogue names) return up to three distinct real options that preserve existing safety, price and delivery constraints; the cart is unchanged until the user selects an option. Selection revalidates via MCP and creates a fresh preview. Explicit yes is accepted only when a pending preview exists; edits discard that pending approval. Higher-than-₹2,000 orders require separate explicit confirmations.
 
 ## Important tradeoffs
 

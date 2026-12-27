@@ -138,6 +138,32 @@ def test_mcp_protocol_and_chat():
         assert "peanut" not in item["allergens"]
         assert client.get("/api/orders",headers=h).json()["orders"]==[]
 
+        # Missing catalogue dishes never silently become a different order.
+        import json
+        token=client.post("/api/eval/token",json={"city":"Bengaluru","diet":"veg","allergens":["peanut"],"budget":300}).json()["token"]
+        h={**h,"Authorization":"Bearer "+token}
+        def chat_done(message):
+            response=client.post("/api/chat",headers=h,json={"text":message})
+            assert response.status_code==200,response.text
+            return next(e["data"] for e in (json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")) if e["event"]=="done")
+        for request in ("pizza", "I want sushi under 300", "order momos under 300", "paneer pizza under 300"):
+            result=chat_done(request)
+            assert result["action"]=="alternative",result
+            assert 1<=len(result["options"])<=3
+            assert len({i["name"].split(" (")[0] for i in result["options"]})==len(result["options"])
+            assert all(i["price"]<=300 and i["veg_type"]=="veg" and "peanut" not in i["allergens"] for i in result["options"])
+            assert all(i["taste"]=="savory" for i in result["options"])
+            assert not client.get("/api/cart",headers=h).json()["items"]
+        result=chat_done("Choose "+result["options"][0]["dish_id"])
+        assert result["action"]=="preview",result
+        before=client.get("/api/cart",headers=h).json()
+        result=chat_done("I want a burger instead")
+        assert result["action"]=="alternative",result
+        assert client.get("/api/cart",headers=h).json()["items"]==before["items"]
+        assert chat_done("yes")["action"]=="clarify"
+        assert client.get("/api/orders",headers=h).json()["orders"]==[]
+        assert chat_done("something nice")["action"]=="clarify"
+
 
 
 

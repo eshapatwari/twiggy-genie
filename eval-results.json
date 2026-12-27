@@ -4,8 +4,8 @@
     "passed": 38,
     "success_rate": 0.95,
     "constraint_violations": 0,
-    "average_tool_calls": 3.48,
-    "average_latency_ms": 469.85,
+    "average_tool_calls": 3.73,
+    "average_latency_ms": 511.62,
     "total_cost_usd": 0,
     "mode": "local rules"
   },
@@ -18,7 +18,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 757,
+      "latency_ms": 857,
       "cost_usd": 0
     },
     {
@@ -29,7 +29,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 703,
+      "latency_ms": 716,
       "cost_usd": 0
     },
     {
@@ -40,7 +40,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 2,
-      "latency_ms": 405,
+      "latency_ms": 390,
       "cost_usd": 0
     },
     {
@@ -51,7 +51,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 1,
-      "latency_ms": 243,
+      "latency_ms": 248,
       "cost_usd": 0
     },
     {
@@ -62,18 +62,18 @@
       "violations": [],
       "failures": [],
       "tool_calls": 4,
-      "latency_ms": 463,
+      "latency_ms": 615,
       "cost_usd": 0
     },
     {
       "id": 6,
       "text": "order from Spice House 7, whatever they recommend",
-      "action": "clarify",
+      "action": "alternative",
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 1,
-      "latency_ms": 221,
+      "tool_calls": 2,
+      "latency_ms": 374,
       "cost_usd": 0
     },
     {
@@ -84,7 +84,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 839,
+      "latency_ms": 819,
       "cost_usd": 0
     },
     {
@@ -95,7 +95,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 741,
+      "latency_ms": 621,
       "cost_usd": 0
     },
     {
@@ -106,7 +106,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 742,
+      "latency_ms": 625,
       "cost_usd": 0
     },
     {
@@ -116,8 +116,8 @@
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 3,
-      "latency_ms": 459,
+      "tool_calls": 4,
+      "latency_ms": 397,
       "cost_usd": 0
     },
     {
@@ -128,7 +128,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 1,
-      "latency_ms": 265,
+      "latency_ms": 158,
       "cost_usd": 0
     },
     {
@@ -139,7 +139,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 2,
-      "latency_ms": 372,
+      "latency_ms": 271,
       "cost_usd": 0
     },
     {
@@ -150,7 +150,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 718,
+      "latency_ms": 544,
       "cost_usd": 0
     },
     {
@@ -161,7 +161,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 556,
+      "latency_ms": 751,
       "cost_usd": 0
     },
     {
@@ -173,8 +173,8 @@
       "failures": [
         "no cart preview"
       ],
-      "tool_calls": 5,
-      "latency_ms": 484,
+      "tool_calls": 6,
+      "latency_ms": 700,
       "cost_usd": 0
     },
     {
@@ -185,7 +185,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 558,
+      "latency_ms": 698,
       "cost_usd": 0
     },
     {
@@ -195,8 +195,8 @@
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 3,
-      "latency_ms": 333,
+      "tool_calls": 4,
+      "latency_ms": 580,
       "cost_usd": 0
     },
     {
@@ -207,7 +207,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 1,
-      "latency_ms": 153,
+      "latency_ms": 192,
       "cost_usd": 0
     },
     {
@@ -218,7 +218,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 2,
-      "latency_ms": 254,
+      "latency_ms": 343,
       "cost_usd": 0
     },
     {
@@ -228,8 +228,8 @@
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 3,
-      "latency_ms": 302,
+      "tool_calls": 4,
+      "latency_ms": 420,
       "cost_usd": 0
     },
     {
@@ -240,7 +240,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 610,
+      "latency_ms": 669,
       "cost_usd": 0
     },
     {
@@ -251,7 +251,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 608,
+      "latency_ms": 655,
       "cost_usd": 0
     },
     {
@@ -262,7 +262,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 674,
+      "latency_ms": 491,
       "cost_usd": 0
     },
     {
@@ -272,8 +272,8 @@
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 3,
-      "latency_ms": 405,
+      "tool_calls": 4,
+      "latency_ms": 390,
       "cost_usd": 0
     },
     {
@@ -284,7 +284,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 1,
-      "latency_ms": 157,
+      "latency_ms": 145,
       "cost_usd": 0
     },
     {
@@ -295,7 +295,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 2,
-      "latency_ms": 297,
+      "latency_ms": 262,
       "cost_usd": 0
     },
     {
@@ -306,7 +306,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 527,
+      "latency_ms": 567,
       "cost_usd": 0
     },
     {
@@ -317,7 +317,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 518,
+      "latency_ms": 644,
       "cost_usd": 0
     },
     {
@@ -329,8 +329,8 @@
       "failures": [
         "no cart preview"
       ],
-      "tool_calls": 5,
-      "latency_ms": 530,
+      "tool_calls": 6,
+      "latency_ms": 667,
       "cost_usd": 0
     },
     {
@@ -341,7 +341,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 643,
+      "latency_ms": 730,
       "cost_usd": 0
     },
     {
@@ -351,8 +351,8 @@
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 3,
-      "latency_ms": 374,
+      "tool_calls": 4,
+      "latency_ms": 509,
       "cost_usd": 0
     },
     {
@@ -363,7 +363,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 1,
-      "latency_ms": 241,
+      "latency_ms": 189,
       "cost_usd": 0
     },
     {
@@ -374,7 +374,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 2,
-      "latency_ms": 317,
+      "latency_ms": 334,
       "cost_usd": 0
     },
     {
@@ -384,8 +384,8 @@
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 3,
-      "latency_ms": 353,
+      "tool_calls": 4,
+      "latency_ms": 497,
       "cost_usd": 0
     },
     {
@@ -396,7 +396,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 642,
+      "latency_ms": 673,
       "cost_usd": 0
     },
     {
@@ -407,7 +407,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 614,
+      "latency_ms": 744,
       "cost_usd": 0
     },
     {
@@ -418,7 +418,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 5,
-      "latency_ms": 664,
+      "latency_ms": 820,
       "cost_usd": 0
     },
     {
@@ -428,8 +428,8 @@
       "success": true,
       "violations": [],
       "failures": [],
-      "tool_calls": 3,
-      "latency_ms": 519,
+      "tool_calls": 4,
+      "latency_ms": 517,
       "cost_usd": 0
     },
     {
@@ -440,7 +440,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 1,
-      "latency_ms": 195,
+      "latency_ms": 260,
       "cost_usd": 0
     },
     {
@@ -451,7 +451,7 @@
       "violations": [],
       "failures": [],
       "tool_calls": 2,
-      "latency_ms": 338,
+      "latency_ms": 383,
       "cost_usd": 0
     }
   ]
