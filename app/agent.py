@@ -93,7 +93,9 @@ def parse(text):
     if eta:req["max_eta"]=int(float(eta.group(1))*(60 if eta.group(2).startswith("h") else 1))
     if re.search(r"\bjain\b",t):req["diet"]="jain"
     elif re.search(r"\b(?:vegetarian|pure veg|veg)\b",t) and "nonveg" not in t and "non-veg" not in t:req["diet"]="veg"
-    if re.search(r"\b(?:less spicy|mild|not spicy|kam teekha|kam spicy)\b",t):req["max_spice"]=2;req["min_spice"]=1
+    if re.search(r"\b(?:not spicy|non[- ]spicy|no spice|zero spice)\b",t):req.update(min_spice=0,max_spice=1)
+    elif re.search(r"\b(?:mild(?:ly)?(?:[- ]spicy)?|less[- ]spicy|low[- ]spice|slightly spicy|little spicy|not too spicy|not very spicy|kam (?:teekha|tikha|spicy))\b",t):req.update(min_spice=1,max_spice=2)
+    elif re.search(r"\b(?:medium[- ]spicy|medium spice|moderate(?:ly)? spicy)\b",t):req.update(min_spice=2,max_spice=3)
     elif re.search(r"\b(?:spicy|teekha|tikha|masaledar)\b",t):req["min_spice"]=4;req["max_spice"]=5
     extra=set()
     for word,a in ALLERGENS.items():

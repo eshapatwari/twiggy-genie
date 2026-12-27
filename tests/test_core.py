@@ -126,6 +126,18 @@ def test_mcp_protocol_and_chat():
         resp=client.post("/api/chat",headers=h,json={"text":"add another savory dish under 300"})
         assert '"action": "budget_block"' in resp.text,resp.text
         assert client.get("/api/cart",headers=h).json()["quantity"]==1
+        # A new mild spice limit replaces the previous high-spice request.
+        resp=client.post("/api/chat",headers=h,json={"text":"spicy, jain under 199"})
+        resp=client.post("/api/chat",headers=h,json={"text":"Something savory, Jain-friendly, mildly spicy, under \u20b9199, within 60 minutes."})
+        assert '"action": "preview"' in resp.text,resp.text
+        cart=client.get("/api/cart",headers=h).json()
+        assert cart["quantity"]==1 and cart["total"]<=199
+        item=cart["items"][0]
+        assert item["jain_friendly"] and item["taste"]=="savory"
+        assert 1<=item["spice_level"]<=2 and item["eta_minutes"]<=60
+        assert "peanut" not in item["allergens"]
+        assert client.get("/api/orders",headers=h).json()["orders"]==[]
+
 
 
 
