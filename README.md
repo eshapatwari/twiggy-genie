@@ -24,7 +24,7 @@ For the local workspace used to develop this project, dependencies can also be i
 | DATABASE_URL | PostgreSQL connection URL. If empty, local SQLite is used. |
 | GEMINI_API_KEY | Optional Gemini function-calling planner key, server-only. |
 | GEMINI_MODEL | Model name (default gemini-2.5-flash). |
-| GENIE_MODE | local disables external LLM calls for repeatable tests. |
+| GENIE_MODE | local disables external LLM calls for repeatable tests; hybrid uses Gemini for complex/unfamiliar requests; llm exercises Gemini on food requests, preserving deterministic safety constraints. |
 | ORDER_STEP_SECONDS | Simulator time between stages (default 12). |
 | ENABLE_EVAL_TOKEN | Keep true for automated judging. |
 
@@ -89,14 +89,21 @@ The evaluation harness runs all 40 supplied requests as fresh users through the 
 | Strict task success | 38/40 (95%) |
 | Observed constraint violations | 0 |
 | Mean tool calls per intent | 3.73 |
-| Mean end-to-end latency | 511.62 ms |
+| Mean end-to-end latency | 773.88 ms |
 | Total external LLM cost | USD 0.00 (local mode) |
-| Regression tests | 7 passed |
+| Regression tests | 10 passed |
 | Official MCP client | Passed: list all eight tools, search, add, preview, place, replay rejection |
 
 The first evaluation passed 37/40. Improving the unavailable group-order fallback made case 5 honor the budget and explain the second-approval requirement, raising success to 38/40. Cases 15 and 29 ask for chicken biryani for two in Delhi and Pune, respectively; neither city has a chicken biryani dish in the supplied catalogue. Genie proposes compatible alternatives instead of silently substituting or inventing stock. These count as failures under strict task scoring, with no unsafe orders. Intent 6 refers to Spice House 7, which is not an actual restaurant name in the dataset; Genie offers real compatible alternatives, and a separate regression test checks the real injected description on R007. Full per-intent outputs are in eval-results.json.
 
 These results are measured on the local SQLite test environment, not the fifteen undisclosed evaluator tasks, a cloud PostgreSQL deployment, or Gemini API mode. No score is guaranteed.
+
+## Bonus features
+
+- **Group orders:** in Genie, open Group order and create a shared cart. Send the generated invite link to a friend, who signs in or creates a demo profile in the same city. Friends can add/remove their own selections in an isolated group; the host's and contributor's dietary/allergen rules and budgets are both checked. Only the host can move the group into their cart, atomically, and the standard MCP preview/confirmation still applies. Invitations expire after 24 hours; imported groups cannot be edited again. No new MCP tools are required for the original contract.
+- **Hinglish:** try `Mujhe kuch Jain, halka teekha, 199 rupaye ke andar aur 60 minute mein, bina moongfali chahiye`. Common Roman-Hindi taste, dietary, allergy, budget, timing, quantity and confirmation expressions are supported, with bilingual acknowledgements. Say `haan` only after reviewing.
+- **Time-based suggestions:** ask `What should I eat now?` or tap Right for now. The system chooses a cuisine for the current India time, searches with active constraints and presents only compatible catalogue dishes, without adding automatically. Weather-based suggestions are not implemented.
+- **Voice:** browser speech recognition and synthesis; browser support and microphone permission are prerequisites.
 
 ## Deployment
 
@@ -106,6 +113,10 @@ A Dockerfile and render.yaml Blueprint (free Docker web instance plus free Postg
     docker run --rm -p 8000:8000 -e PORT=8000 twiggy-genie
 
 For a public cloud deployment, set DATABASE_URL to a PostgreSQL database on your provider and deploy this Dockerfile; set GEMINI_API_KEY as a secret if using the optional planner. The public URL must expose /mcp, /api/eval/token and the UI over HTTPS. SQLite is appropriate for one local process, not ephemeral cloud storage or multiple replicas.
+
+For this repository, [Deploy to Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Feshapatwari%2Ftwiggy-genie) creates the web service and PostgreSQL through the included Blueprint. Review the free plan choices in the dashboard. The key is deliberately not a required Blueprint parameter: set `GEMINI_API_KEY` in Render's Environment settings privately if using Gemini. Do not include it in the Git repository, URLs, tool traces, or screenshots. With a live key, test an unfamiliar request using `GENIE_MODE=llm` and verify the actual provider usage independently. A provider-call attempt in the local machine was blocked by its proxy/network; the mocked provider-contract test validates parsing, not live Gemini availability.
+
+After deployment, visit `/health`, `/docs` and `/` on your service URL and run `python scripts/mcp_smoke.py --base-url https://YOUR-SERVICE.onrender.com`. The public endpoint and hosted database must be smoke-tested before submission.
 
 ## Scope and limitations
 

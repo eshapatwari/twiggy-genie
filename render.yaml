@@ -11,10 +11,10 @@ services:
           property: connectionString
       - key: ENABLE_EVAL_TOKEN
         value: "true"
-      - key: GEMINI_API_KEY
-        sync: false
       - key: GENIE_MODE
         value: "hybrid"
+      - key: GEMINI_MODEL
+        value: "gemini-2.5-flash"
 databases:
   - name: twiggy-genie-db
     plan: free

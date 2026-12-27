@@ -122,7 +122,24 @@ class OrderEvent(Base):
         indexes = ((("order", "status"), True),)
 
 
-MODELS = [User, Session, Restaurant, Dish, CartItem, Confirmation, Order, OrderEvent]
+class GroupOrder(Base):
+    id = CharField(primary_key=True)
+    invite_digest = CharField(unique=True)
+    owner = ForeignKeyField(User, on_delete="CASCADE")
+    expires_at = FloatField()
+    status = CharField(default="OPEN")
+
+
+class GroupLine(Base):
+    group = ForeignKeyField(GroupOrder, on_delete="CASCADE")
+    contributor = ForeignKeyField(User, on_delete="CASCADE")
+    dish = ForeignKeyField(Dish, on_delete="RESTRICT")
+    quantity = IntegerField()
+    class Meta:
+        indexes = ((("group", "contributor", "dish"), True),)
+
+
+MODELS = [User, Session, Restaurant, Dish, CartItem, Confirmation, Order, OrderEvent, GroupOrder, GroupLine]
 
 
 @contextmanager

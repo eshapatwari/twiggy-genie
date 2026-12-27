@@ -10,6 +10,7 @@ from peewee import IntegrityError
 from .db import (init_db, connection, User, Session, authenticated_id, public_profile, create_user,
                  issue_token, verify_password, digest, ROOT)
 from . import commerce as c
+from . import groups
 from .mcp_tools import mcp,BearerMCP
 
 @asynccontextmanager
@@ -49,6 +50,9 @@ class Place(BaseModel):
     confirmation_id:str=Field(min_length=1,max_length=256)
 class Chat(BaseModel):
     text:str=Field(min_length=1,max_length=2000)
+class GroupChange(BaseModel):
+    dish_id:str=Field(min_length=1,max_length=20)
+    quantity:int=Field(ge=0,le=99)
 
 @app.get("/health")
 def health():return {"status":"ok","service":"twiggy-genie"}
@@ -103,6 +107,19 @@ def orders(uid=Depends(auth)):return c.list_orders(uid)
 def track(order_id:str,uid=Depends(auth)):return c.track_order(uid,order_id)
 @app.post("/api/orders/{order_id}/cancel")
 def cancel(order_id:str,uid=Depends(auth)):return c.cancel_order(uid,order_id)
+
+@app.post("/api/groups")
+def group_create(uid=Depends(auth)):return groups.create(uid)
+@app.get("/api/groups/current")
+def group_view(x_group_invite:str=Header(default=""),uid=Depends(auth)):return groups.view(uid,x_group_invite)
+@app.get("/api/groups/menu")
+def group_menu(query:str|None=None,x_group_invite:str=Header(default=""),uid=Depends(auth)):return groups.menu(uid,x_group_invite,query)
+@app.post("/api/groups/items")
+def group_item(body:GroupChange,x_group_invite:str=Header(default=""),uid=Depends(auth)):
+    return groups.set_item(uid,x_group_invite,body.dish_id,body.quantity)
+@app.post("/api/groups/import")
+def group_import(x_group_invite:str=Header(default=""),uid=Depends(auth)):return groups.import_cart(uid,x_group_invite)
+
 @app.get("/api/orders/{order_id}/stream")
 async def order_stream(order_id:str,request:Request,uid=Depends(auth)):
     c.track_order(uid,order_id)

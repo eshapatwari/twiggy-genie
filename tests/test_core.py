@@ -87,6 +87,65 @@ def test_jain_and_eggetarian():
     assert all(x["jain_friendly"] for x in c.search_restaurants(j.id)["dishes"])
     assert all(x["veg_type"] in ["veg","egg"] for x in c.search_restaurants(e.id)["dishes"])
 
+
+def test_hinglish_parser_and_meal_period():
+    from app.agent import parse,meal_period,normalize_hinglish
+    _,req,_=parse("Mujhe kuch Jain, halka teekha, 199 rupaye ke andar aur 60 minute mein, bina moongfali chahiye")
+    assert req["diet"]=="jain" and req["min_spice"]==1 and req["max_spice"]==2
+    assert req["max_total"]==199 and req["max_eta"]==60 and "peanut" in req["allergens"]
+    assert normalize_hinglish("do kar do")=="make it two"
+    assert [meal_period(h)[0] for h in (7,12,16,20,1)]==["breakfast","lunch","evening snack","dinner","late-night bite"]
+
+
+def test_gemini_function_result_validation(monkeypatch):
+    """Fake provider response tests the contract only, not live Gemini availability."""
+    import asyncio
+    from app import agent
+    monkeypatch.setenv("GEMINI_API_KEY","synthetic-test-key")
+    monkeypatch.setenv("GENIE_MODE","llm")
+    payload={"dish_name":"paneer","max_total":250,"diet":"veg","quantity":2}
+    class Response:
+        def raise_for_status(self):pass
+        def json(self):return {"candidates":[{"content":{"parts":[{"functionCall":{"name":"interpret_order","args":payload}}]}}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":20}}
+    class Client:
+        def __init__(self,**kwargs):pass
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):pass
+        async def post(self,url,**kwargs):return Response()
+    monkeypatch.setattr(agent.httpx,"AsyncClient",Client)
+    f,req,cost=asyncio.run(agent.gemini_plan("test",{}))
+    assert f=={"dish_name":"paneer","quantity":2} and req=={"max_total":250,"diet":"veg"} and cost>0
+    payload["max_total"]=-10
+    f,req,cost=asyncio.run(agent.gemini_plan("test",{}))
+    assert not f and not req and cost>0
+
+
+def test_group_invitation_permissions_and_atomic_cart():
+    from app import groups
+    host=create_user(c.Profile(city="Bengaluru",diet="veg",allergens=["peanut"],budget=1500))
+    friend=create_user(c.Profile(city="Bengaluru",diet="jain",allergens=["dairy"],budget=500))
+    outsider=create_user(c.Profile(city="Delhi",diet="veg"))
+    group=groups.create(host.id);code=group["invite"]
+    expect_error("INVALID_INVITE",lambda:groups.view(friend.id,"bad"))
+    expect_error("CITY_MISMATCH",lambda:groups.view(outsider.id,code))
+    options=groups.menu(friend.id,code)["dishes"]
+    assert options and all(d["jain_friendly"] and "dairy" not in d["allergens"] and "peanut" not in d["allergens"] for d in options)
+    dish=options[0]
+    c.mutate_cart(host.id,dish["id"],1)
+    previous=c.preview_order(host.id)
+    groups.set_item(friend.id,code,dish["id"],1)
+    assert groups.view(friend.id,code)["items"][0]["mine"]
+    assert not groups.view(host.id,code)["items"][0]["mine"]
+    assert c.view_cart(friend.id)["items"]==[] and c.view_cart(host.id)["quantity"]==1
+    expect_error("FORBIDDEN",lambda:groups.import_cart(friend.id,code))
+    expect_error("BUDGET_EXCEEDED",lambda:groups.set_item(friend.id,code,dish["id"],99))
+    assert groups.view(host.id,code)["items"][0]["quantity"]==1
+    assert groups.import_cart(host.id,code)["cart"]["quantity"]==2
+    expect_error("GROUP_CLOSED",lambda:groups.import_cart(host.id,code))
+    expect_error("GROUP_CLOSED",lambda:groups.set_item(friend.id,code,dish["id"],2))
+    expect_error("INVALID_CONFIRMATION",lambda:c.place_order(host.id,previous["confirmation_id"]))
+    assert c.list_orders(host.id)["orders"]==[]
+
 def test_mcp_protocol_and_chat():
     with TestClient(app) as client:
         assert client.post("/mcp",json={}).status_code==401
@@ -163,6 +222,22 @@ def test_mcp_protocol_and_chat():
         assert chat_done("yes")["action"]=="clarify"
         assert client.get("/api/orders",headers=h).json()["orders"]==[]
         assert chat_done("something nice")["action"]=="clarify"
+
+        token=client.post("/api/eval/token",json={"city":"Bengaluru","diet":"veg","allergens":["peanut"],"budget":300}).json()["token"]
+        h={**h,"Authorization":"Bearer "+token}
+        result=chat_done("Mujhe kuch Jain, halka teekha, 199 rupaye ke andar aur 60 minute mein, bina moongfali chahiye")
+        assert result["action"]=="preview",result
+        item=client.get("/api/cart",headers=h).json()["items"][0]
+        assert item["jain_friendly"] and item["price"]<=199 and 1<=item["spice_level"]<=2 and item["eta_minutes"]<=60 and "peanut" not in item["allergens"]
+        result=chat_done("What should I eat now?")
+        assert result["action"]=="recommend" and result["options"],result
+        assert all(i["jain_friendly"] and i["price"]<=199 for i in result["options"])
+        assert client.get("/api/orders",headers=h).json()["orders"]==[]
+        group=client.post("/api/groups",headers=h).raise_for_status().json()
+        guest_token=client.post("/api/eval/token",json={"city":"Bengaluru","diet":"veg","allergens":[],"budget":300}).json()["token"]
+        guest_headers={"Authorization":"Bearer "+guest_token,"X-Group-Invite":group["invite"]}
+        assert client.get("/api/groups/current",headers=guest_headers).raise_for_status().json()["host"] is False
+        assert client.post("/api/groups/import",headers=guest_headers).status_code==400
 
 
 

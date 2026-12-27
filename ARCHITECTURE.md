@@ -14,11 +14,14 @@ Genie calls the actual /mcp ASGI route using an HTTP loopback client, not duplic
 - app/main.py: API, MCP ASGI mount, chat stream, profile and order tracking.
 - app/agent.py: conversation state, explicit confirmation gating, parser, optional Gemini function-call planner, actual MCP client, streamed tool trace.
 - static/: responsive original web UI, live cart, account and diet editor, voice controls.
+- app/groups.py: expiring, hashed shared invitations and isolated contributor-owned group lines; host-only atomic import into the private cart, with both host and contributor constraints enforced.
 - scripts/eval.py, tests/: dataset evaluation and adversarial regression tests.
 
 ## Data model
 
 User 1:N Session, CartItem, Confirmation, Order. Restaurant 1:N Dish. CartItem unique on user/dish; includes quantity. Orders store immutable priced item snapshots and address. OrderEvent records ordered status transitions with a unique order/status key. Confirmation stores hashed ID, user FK, revision, snapshot, expiry, stage and used flag.
+
+GroupOrder 1:N GroupLine; each line references one contributor and dish, keyed uniquely by group/contributor/dish. Invite holders still need individual bearer auth. The token is hashed at rest and 24-hour expiry bounds access; its link uses a URL fragment. A friend can change their own line only. Host import locks the host row, revalidates the guest and host profiles, combines the selected dishes within the host's existing cart/budget, increments revision, and closes the group. No guest can place an order on behalf of the host.
 
 ## Transaction boundaries
 

@@ -1,6 +1,9 @@
 """Genie: persistent conversation state, constrained intent parser, and real MCP transport."""
-import json, os, re, time
+import json, os, re, time, logging
+from datetime import datetime, timezone, timedelta
+from typing import Literal
 import httpx
+from pydantic import BaseModel, Field
 from .db import ROOT, User, connection, transaction, public_profile
 from . import commerce as c
 
@@ -8,8 +11,8 @@ CATALOG=json.loads((ROOT/"data"/"dishes.json").read_text(encoding="utf-8"))
 NAMES=sorted({d["name"].split(" (")[0].lower() for d in CATALOG},key=len,reverse=True)
 RESTAURANTS=json.loads((ROOT/"data"/"restaurants.json").read_text(encoding="utf-8"))
 CUISINES=sorted({r["cuisine"] for r in RESTAURANTS},key=len,reverse=True)
-YES=re.compile(r"^(yes|yep|yeah|y|confirm|confirm order|place (?:the )?order|go ahead|haan|han|ha|ji haan|kar do|okay|ok)[.! ]*$",re.I)
-NO=re.compile(r"^(no|nah|not now|nahi|don't order|do not order)[.! ]*$",re.I)
+YES=re.compile(r"^(yes|yep|yeah|y|confirm|confirm order|place (?:the )?order|go ahead|haan|han|ha|ji haan|haan kar do|haan order kar do|kar do|order kar do|okay|ok)[.! ]*$",re.I)
+NO=re.compile(r"^(no|nah|not now|nahi|nahi chahiye|mat karo|order mat karo|don't order|do not order)[.! ]*$",re.I)
 NUMBERS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"do":2,"teen":3,"ek":1}
 ALLERGENS={"peanuts":"peanut","peanut":"peanut","groundnut":"peanut","tree nuts":"tree_nut",
            "tree nut":"tree_nut","dairy":"dairy","milk":"dairy","gluten":"gluten","wheat":"gluten",
@@ -78,6 +81,45 @@ def quantity(text):
     if not m:return 1
     v=m.group(1);return min(99,int(v) if v.isdigit() else NUMBERS.get(v,1))
 
+def normalize_hinglish(text):
+    """Translate common Roman-Hindi ordering idioms before deterministic parsing."""
+    t=text.lower().strip()
+    # Translate restrictive idioms first so they cannot be mistaken for a craving.
+    replacements=(
+        (r"\b(?:moongfali|mungfali|mufali|singdana|singdane)\b","peanut"),
+        (r"\b(?:anda|ande|andey)\b","egg"), (r"\b(?:doodh|dudh)\b","milk"),
+        (r"\b(?:gehun|gehu)\b","wheat"), (r"\b(?:jhinga|jhinge)\b","prawn"),
+        (r"\b(?:bina|bagair)\b","without"),
+        (r"\b(?:peanut|egg|milk|wheat|dairy|gluten|soy|shellfish)\s+(?:mat\s+(?:dalna|daalna)|nahi|nahin)\b",lambda m:"without "+m.group().split()[0]),
+        (r"\b(?:zyada|jyada|bahut|bohot)\s+(?:teekha|tikha|spicy)\s+(?:nahi|nahin|mat)\b","not too spicy"),
+        (r"\b(?:kam|thoda|thodi|halka|halki)\s+(?:teekha|tikha|teekhi|tikhi|spicy)\b","mildly spicy"),
+        (r"\b(?:teekha|tikha|teekhi|tikhi|chatpata|chatpati)\b","spicy"),
+        (r"\b(?:shakahari|shakaahari|shuddh veg|pure veg)\b","vegetarian"),
+        (r"\b(?:rupaye|rupay|rupiya|rupiyae|rs\.)\b","rupees"),
+        (r"\b(\d[\d,]*)\s*(?:rupees\s*)?(?:ke\s+andar|se\s+kam|tak)\b",r"under \1 rupees"),
+        (r"\b(\d+)\s*(?:minute|minutes|min|mins|mint)\s*(?:mein|me|ke andar|tak)\b",r"within \1 minutes"),
+        (r"\b(\d+)\s*(?:ghante|ghanta|hours|hour)\s*(?:mein|me|ke andar|tak)\b",r"within \1 hours"),
+        (r"\b(?:do|2)\s+(?:kar do|kardo|kar dena)\b","make it two"),
+        (r"\b(?:teen|3)\s+(?:kar do|kardo|kar dena)\b","make it three"),
+        (r"\b(?:mujhe|mere liye)\b","get me"),
+        (r"\b(?:kuch|koi)\b","something"), (r"\b(?:accha|achha|achha sa|acha|badhiya)\b","good"),
+        (r"\b(?:dikhao|suggest karo|batao)\b","suggest"),
+        (r"\b(?:mangao|mangwao|chahiye|chahie|khana hai|khane ko|de do|bhejo)\b",""),
+        (r"\b(?:nashta|nasta)\b","breakfast"), (r"\b(?:meetha|mitha)\b","sweet"),
+        (r"\b(?:namkeen|namkin)\b","savory"), (r"\b(?:halka|halki)\b","light"),
+        (r"\b(?:aur|saath me)\b","and"),
+    )
+    for pattern,replacement in replacements:t=re.sub(pattern,replacement,t)
+    return " ".join(t.split())
+
+def meal_period(hour=None):
+    if hour is None:hour=datetime.now(timezone(timedelta(hours=5,minutes=30))).hour
+    if 5<=hour<11:return "breakfast","South Indian"
+    if 11<=hour<15:return "lunch","North Indian"
+    if 15<=hour<18:return "evening snack","Street Food"
+    if 18<=hour<23:return "dinner","North Indian"
+    return "late-night bite","Healthy"
+
 def named_request(text):
     """Extract a possible explicit dish even if it is absent from the catalogue.
 
@@ -97,6 +139,7 @@ def named_request(text):
     return t if len(t)<=100 else None
 
 def parse(text):
+    text=normalize_hinglish(text)
     t=text.lower().strip(); q=quantity(t)
     f={}; req={}
     # Separate currency limits from delivery durations, even for "within 1 hr".
@@ -169,18 +212,33 @@ async def gemini_plan(text,profile):
     body={"systemInstruction":{"parts":[{"text":"You parse a food request into a function call. Never infer permission to spend or place orders. Omit unknown filters. Ask a single question if no specific preference. Menu data will be searched separately."}]},
           "contents":[{"role":"user","parts":[{"text":text}]}],"tools":[{"functionDeclarations":[declaration]}],
           "toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["interpret_order"]}},
-          "generationConfig":{"temperature":0,"maxOutputTokens":300}}
+          "generationConfig":{"temperature":0,"maxOutputTokens":512}}
+    class Plan(BaseModel):
+        dish_name:str|None=Field(default=None,max_length=100)
+        cuisine:str|None=Field(default=None,max_length=80)
+        clarifying_question:str|None=Field(default=None,max_length=200)
+        quantity:int|None=Field(default=None,ge=1,le=99)
+        max_total:int|None=Field(default=None,ge=1,le=500000)
+        max_eta:int|None=Field(default=None,ge=1,le=1440)
+        min_spice:int|None=Field(default=None,ge=0,le=5)
+        max_spice:int|None=Field(default=None,ge=0,le=5)
+        diet:Literal["veg","jain","eggetarian","nonveg"]|None=None
+        allergens:list[str]|None=Field(default=None,max_length=30)
+    cost=0
     try:
         async with httpx.AsyncClient(timeout=12) as client:
             r=await client.post(url,headers={"x-goog-api-key":key},json=body);r.raise_for_status();data=r.json()
-        fc=next(p["functionCall"]["args"] for p in data["candidates"][0]["content"]["parts"] if "functionCall" in p)
         usage=data.get("usageMetadata",{})
         # Estimate configurable USD rates; report actual token counts separately.
         cost=usage.get("promptTokenCount",0)*float(os.getenv("LLM_INPUT_USD_PER_M","0.30"))/1e6+usage.get("candidatesTokenCount",0)*float(os.getenv("LLM_OUTPUT_USD_PER_M","2.50"))/1e6
+        fc=Plan.model_validate(next(p["functionCall"]["args"] for p in data["candidates"][0]["content"]["parts"] if p.get("functionCall",{}).get("name")=="interpret_order")).model_dump(exclude_none=True)
         f={k:fc[k] for k in ("dish_name","cuisine","clarifying_question","quantity") if k in fc}
         req={k:fc[k] for k in ("max_total","max_eta","min_spice","max_spice","diet","allergens") if k in fc}
         return f,req,cost
-    except Exception:return {},{},0
+    except Exception as exc:
+        # Do not log provider response bodies or keys. Local parser remains available.
+        logging.getLogger("twiggy").warning("Gemini planner unavailable (%s); using local ordering path",type(exc).__name__)
+        return {},{},cost
 
 def cart_matches(cart,profile,active,filters):
     """A follow-up can refine an existing cart, not blindly add another dish."""
@@ -207,12 +265,15 @@ def cart_text(cart):
     return "\n".join(f'• {i["quantity"]} × {i["name"]} — ₹{i["line_total"]}' for i in cart["items"])+f'\nTotal ₹{cart["total"]} · ETA {cart["eta_minutes"]} min'
 
 async def run_agent(app,uid,token,text,emit):
-    start=time.perf_counter();s,profile=state(uid);t=text.lower().strip();cost=0;action="reply";budget_note=""
+    start=time.perf_counter();s,profile=state(uid);raw=text.lower().strip();t=normalize_hinglish(text);cost=0;action="reply";budget_note=""
     client=MCPClient(app,token,emit)
     await client.start()
     async def finish(reply,kind="reply",options=None,order=None):
         save(uid,s)
         if budget_note:reply=budget_note+reply
+        if re.search(r"\b(?:mujhe|kuch|bina|chahiye|rupaye|teekha|tikha|haan|kar do|dikhao|abhi)\b",raw):
+            greeting={"preview":"Yeh raha aapka cart. Order ke liye 'haan' boliye.","alternative":"Bilkul, doosre options dekhte hain.","recommend":"Yeh rahe aapke liye options.","placed":"Order ho gaya!","clarify":"Ek chhota sa sawaal:","reconfirm":"Ek baar aur confirm kijiye."}.get(kind,"")
+            if greeting:reply=greeting+"\n\n"+reply
         # Stream readable text chunks, and keep machine-readable events for reproducible evals.
         for i in range(0,len(reply),35):await emit("delta",{"text":reply[i:i+35]})
         await emit("done",{"text":reply,"action":kind,"options":options or [],"order":order,
@@ -242,7 +303,7 @@ async def run_agent(app,uid,token,text,emit):
             ("\nThis exceeds ₹2,000 and needs a second approval." if p["requires_additional_confirmation"] else "")+
             "\nShall I place this order? Reply yes to confirm.","preview")
     try:
-        if YES.fullmatch(t):
+        if YES.fullmatch(raw):
             if not s.get("pending"):return await finish("There is no pending order to approve. What would you like to order?","clarify")
             p=await client.call("place_order",confirmation_id=s.pop("pending"))
             if p.get("error")=="ADDITIONAL_CONFIRMATION_REQUIRED":
@@ -251,7 +312,7 @@ async def run_agent(app,uid,token,text,emit):
             if not p.get("ok"):return await finish(p.get("message","Please preview again."),"blocked")
             s["last_order"]=p["order_id"];await emit("order",p)
             return await finish(f'Order {p["order_id"]} placed! Total ₹{p["total"]}. Track it here.',"placed",order=p)
-        if NO.fullmatch(t):
+        if NO.fullmatch(raw):
             s.pop("pending",None);return await finish("No order placed. Your cart is still available.","declined")
         # Any non-confirmation turn abandons the prior conversational approval.
         s.pop("pending",None)
@@ -268,6 +329,11 @@ async def run_agent(app,uid,token,text,emit):
             return await finish("Which order should I cancel?","clarify")
         if re.search(r"\b(checkout|preview|show cart|view cart)\b",t):return await preview()
         cart=await client.call("view_cart")
+        if re.search(r"\b(?:what should i eat (?:right )?now|suggest (?:something )?for now|recommend (?:something )?for now|time of day|what can i eat now)\b",t) or re.search(r"\b(?:abhi kya (?:khaun|khau|khaoo)|abhi kuch suggest)\b",raw):
+            meal,cuisine=meal_period()
+            matches=await client.call("search_restaurants",cuisine=cuisine,limit=20)
+            if not matches.get("dishes"):matches=await client.call("search_restaurants",limit=20)
+            return await offer(f"It's {meal} time in India. Here are choices that fit your current preferences:",matches.get("dishes",[]),"recommend")
         if re.search(r"\b(my usual|order again|same as last time|repeat my order)\b",t):
             last=await client.call("track_order")
             if not last.get("ok") or not last.get("items"):
@@ -314,11 +380,22 @@ async def run_agent(app,uid,token,text,emit):
         missing_restaurant=not f.get("restaurant_id") and bool(re.search(r"\border from\s+[^,]+",t))
         if missing_restaurant:f.pop("dish_name",None)
         meaningful=any(v is not None for v in f.values()) or bool(req)
-        # Unfamiliar free-form utterances can use a real LLM tool-call planner.
-        if not meaningful and not re.search(r"\b(something nice|anything|food|hungry|something good)\b",t):
+        # Hybrid uses Gemini for complex/unfamiliar language; LLM mode deliberately
+        # exercises function calling for each food request. Code owns confirmations.
+        mode=os.getenv("GENIE_MODE","hybrid").lower()
+        vague=bool(re.search(r"\b(something nice|anything|food|hungry|something good)\b",t)) and not meaningful
+        unfamiliar=not meaningful or (len(t.split())>=10 and not any(f.get(k) for k in ("dish_name","dish_id","cuisine","restaurant_id")))
+        if mode!="local" and not selection and not missing_restaurant and not replacement and (mode=="llm" or unfamiliar) and not vague:
             lf,lr,cost=await gemini_plan(text,profile)
-            if lf.get("clarifying_question"):return await finish(lf["clarifying_question"],"clarify")
-            q=max(1,min(99,int(lf.pop("quantity",q))));f.update(lf);req.update(lr)
+            if lf.pop("clarifying_question",None) and not meaningful:return await finish("What kind of food are you in the mood for - a cuisine, dish, or budget?","clarify")
+            if not meaningful:q=lf.pop("quantity",q)
+            else:lf.pop("quantity",None)
+            # Preserve explicit local parsing and all existing conversation limits.
+            with connection():existing=c.restrictions(User.get_by_id(uid))
+            for key,val in lf.items():
+                if not f.get(key):f[key]=val
+            for key,val in lr.items():
+                if key not in req and key not in existing:req[key]=val
             meaningful=any(v is not None for v in f.values()) or bool(req)
         if not meaningful and not replacement and not missing_restaurant:
             return await finish("What kind of food are you in the mood for — a cuisine, dish, or budget?","clarify")
